@@ -31,9 +31,11 @@ The microphone remains armed while the app is running. Listening stays active du
 3. A short pre-roll preserves the beginning of the first word.
 4. About 900 ms of silence marks the end of an utterance.
 5. A dedicated worker thread sends the audio to Faster-Whisper.
-6. The recognized text is printed in the terminal.
+6. The recognized text is printed in the terminal along with audio duration and level diagnostics.
 
-Whisper uses the multilingual `base` model with CPU INT8 inference. The first transcription downloads the model once; subsequent runs use the local model cache. No audio is sent to a cloud transcription API.
+Whisper uses the multilingual `small` model with CPU INT8 inference, English language selection, and a wider beam search. The first transcription downloads the model once; subsequent runs use the local model cache. No audio is sent to a cloud transcription API.
+
+The microphone VAD already segments each utterance, so Whisper's second VAD pass is disabled to avoid trimming quiet words twice.
 
 ## Setup
 
