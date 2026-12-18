@@ -340,6 +340,6 @@ class MagicArrowOrb(QWidget):
             moved = (release - self._press_global).manhattanLength() if self._press_global else 0
             self._drag_offset = None
             self._press_global = None
-            if moved < 6:
-                self._toggle_expanded()
+            # A click no longer opens a tray. Conversation UI appears
+            # automatically through ConversationPill when activity begins.
             event.accept()
