@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Magic Arrow electric blue cursor">
+  <defs>
+    <linearGradient id="fill" x1="24" y1="20" x2="100" y2="92" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#62F7FF"/><stop offset="0.42" stop-color="#12CFFB"/><stop offset="1" stop-color="#075BFF"/></linearGradient>
+    <linearGradient id="rim" x1="27" y1="17" x2="92" y2="89" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.48" stop-color="#D9FFFF"/><stop offset="1" stop-color="#8BEFFF"/></linearGradient>
+    <linearGradient id="inner" x1="30" y1="28" x2="88" y2="82" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8DFFFF" stop-opacity=".82"/><stop offset=".5" stop-color="#20C9FF" stop-opacity=".45"/><stop offset="1" stop-color="#075BFF" stop-opacity=".15"/></linearGradient>
+    <filter id="outerGlow" x="-80%" y="-80%" width="260%" height="260%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="9" result="blur"/><feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.02  0 0 0 0 0.30  0 0 0 0 1  0 0 0 .95 0"/></filter>
+    <filter id="midGlow" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4" result="blur"/><feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.02  0 0 0 0 0.65  0 0 0 0 1  0 0 0 .95 0"/></filter>
+    <filter id="rimGlow" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.2" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <path id="arrow" d="M31 17.5 C31 12.8 36.2 10.2 40.1 12.9 L99.1 53.4 C104.8 57.3 102.6 66.2 95.7 67.2 L72.2 70.5 C68.2 71.1 64.8 73.2 62.3 76.4 L47.4 95.4 C43.1 100.9 34.4 98.2 34.1 91.2 Z"/>
+    <clipPath id="clip"><use href="#arrow"/></clipPath>
+  </defs>
+  <use href="#arrow" fill="#0878FF" opacity=".92" filter="url(#outerGlow)"/><use href="#arrow" fill="#00BFFF" opacity=".95" filter="url(#midGlow)"/><use href="#arrow" fill="url(#fill)" stroke="#087BFF" stroke-width="7" stroke-linejoin="round"/><use href="#arrow" fill="url(#inner)" stroke="url(#rim)" stroke-width="3.2" stroke-linejoin="round" filter="url(#rimGlow)"/>
+  <g clip-path="url(#clip)"><path d="M34 18 C36 15 39 15 42 17 L94 54" fill="none" stroke="#FFFFFF" stroke-opacity=".72" stroke-width="1.4" stroke-linecap="round"/><path d="M37 27 L37 87" fill="none" stroke="#B9FFFF" stroke-opacity=".34" stroke-width="2" stroke-linecap="round"/></g>
+</svg>
