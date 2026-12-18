@@ -29,7 +29,7 @@ _BLOBS = (
 )
 
 _MOODS = {
-    "idle": (0.14, 0.12),
+    "idle": (0.42, 0.30),
     "listening": (0.22, 0.15),
     "thinking": (0.50, 0.18),
     "working": (0.32, 0.17),
@@ -75,7 +75,7 @@ class MagicArrowOrb(QWidget):
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
 
-        self.resize(176, 176)
+        self.resize(128, 128)
         self._place_initially()
 
     def _place_initially(self):
@@ -150,7 +150,7 @@ class MagicArrowOrb(QWidget):
 
     def _toggle_expanded(self):
         self._expanded = not self._expanded
-        self.resize(276 if self._expanded else 176, 260 if self._expanded else 176)
+        self.resize(220 if self._expanded else 128, 220 if self._expanded else 128)
         self.update()
 
     @staticmethod
@@ -201,7 +201,7 @@ class MagicArrowOrb(QWidget):
         cx = self.width() / 2
         cy = 82 if self._expanded else self.height() / 2
         level = self._level
-        radius = 65.0 * (1.0 + level * 0.025)
+        radius = 43.0 * (1.0 + level * 0.035)
 
         # Two slow, translucent rings carry energy outward from the orb.
         for i in range(2):
@@ -268,7 +268,7 @@ class MagicArrowOrb(QWidget):
         # Decorative cyan cursor belongs to idle only. Real cursor control is
         # an independent system layer and never gets replaced by this artwork.
         if self._mode == "idle" and not self._mouse_control_active and self._renderer.isValid():
-            arrow_size = 58
+            arrow_size = 39
             self._renderer.render(
                 p,
                 QRectF(cx - arrow_size / 2 + 1, cy - arrow_size / 2 + 1, arrow_size, arrow_size),
