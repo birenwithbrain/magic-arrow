@@ -26,7 +26,7 @@ PLAN_SCHEMA = {
                 "properties": {
                     "type": {
                         "type": "string",
-                        "enum": ["open_app", "play_media", "search_web", "none"],
+                        "enum": ["open_app", "open_url", "play_media", "search_web", "none"],
                     },
                     "target": {"type": "string"},
                     "query": {"type": "string"},
@@ -89,10 +89,16 @@ class OllamaPlanner(QObject):
             "action has already happened. Use desktop_action only for supported "
             "desktop actions. Use question or conversation when no desktop action "
             "is requested. Use unsupported when the request cannot be represented. "
-            "For each requested step, add one action in order. Use none when there "
-            "is no desktop action. Keep response to one short sentence, normally "
-            "under 40 words. Ask for confirmation for actions with meaningful "
-            "external effects. Do not invent missing targets."
+            "Split every distinct operation into its own action, preserving order. "
+            "For example, 'open Chrome and go to YouTube' must produce open_app "
+            "target Chrome followed by open_url target https://www.youtube.com. "
+            "Never put a website name in the query field of open_app. Use open_url "
+            "for browser navigation and put the complete URL in target. Use none "
+            "when there is no desktop action. Opening a local app and navigating "
+            "to a website explicitly requested by the user do not require "
+            "confirmation. Require confirmation for consequential actions such "
+            "as sending, deleting, purchasing, or posting. Keep response to one "
+            "short sentence, normally under 40 words. Do not invent missing targets."
         )
         payload = {
             "model": self.model,
@@ -161,7 +167,7 @@ class OllamaPlanner(QObject):
         actions = plan.get("actions")
         if not isinstance(actions, list):
             raise RuntimeError("The AI plan is missing its actions list.")
-        allowed = {"open_app", "play_media", "search_web", "none"}
+        allowed = {"open_app", "open_url", "play_media", "search_web", "none"}
         for action in actions:
             if not isinstance(action, dict) or action.get("type") not in allowed:
                 raise RuntimeError("The AI plan contains an invalid action.")
