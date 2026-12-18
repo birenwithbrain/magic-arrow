@@ -1,0 +1,4 @@
+startup = "manual"
+activation = "click"
+appearance = "violet_glass_orb"
+voice_reactive = true
