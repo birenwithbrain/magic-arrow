@@ -1,21 +1,55 @@
 from __future__ import annotations
 
 import math
+import time
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QPoint, QRectF
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRadialGradient, QConicalGradient, QLinearGradient, QFont
+from PySide6.QtGui import (
+    QColor,
+    QConicalGradient,
+    QFont,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QRadialGradient,
+)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QWidget
 
 
+# Motion model ported from the Xevrion Voice Orb reference:
+# independent Lissajous paths, mood blending, and asymmetric audio smoothing.
+_BLOBS = (
+    {"rate": 0.9, "a": 1.0, "b": 1.6, "phase": 0.0, "color": (91, 131, 216), "opacity": 0.88},
+    {"rate": 0.7, "a": 1.4, "b": 1.0, "phase": 2.1, "color": (149, 102, 183), "opacity": 0.88},
+    {"rate": 1.1, "a": 1.0, "b": 1.3, "phase": 4.2, "color": (117, 183, 204), "opacity": 0.88},
+    {"rate": 0.55, "a": 1.7, "b": 1.1, "phase": 5.3, "color": (83, 104, 181), "opacity": 0.70},
+)
+
+_MOODS = {
+    "idle": (0.14, 0.12),
+    "listening": (0.22, 0.15),
+    "thinking": (0.50, 0.18),
+    "working": (0.32, 0.17),
+}
+
+_ATTACK = 7.0
+_RELEASE = 2.8
+
+
 class MagicArrowOrb(QWidget):
-    """Floating violet glass orb. Cyan cursor artwork appears only during mouse control."""
+    """Floating glass orb with Xevrion-style fluid mist and a separate idle cursor."""
 
     def __init__(self, cursor_svg: Path):
         super().__init__()
         self.setWindowTitle("Magic Arrow")
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setMouseTracking(True)
@@ -24,49 +58,140 @@ class MagicArrowOrb(QWidget):
         self._expanded = False
         self._drag_offset: QPoint | None = None
         self._press_global: QPoint | None = None
-        self._phase = 0.0
-        self._voice_level = 0.0
-        self._voice_target = 0.0
+
         self._mode = "idle"
         self._mouse_control_active = False
+        self._voice_target = 0.0
+        self._level = 0.0
+        self._time = 0.0
+        self._speed = _MOODS["idle"][0]
+        self._spread = _MOODS["idle"][1]
+        self._angles = [blob["phase"] for blob in _BLOBS]
+        self._syllable_time = 0.0
+        self._speech_target = 0.05
+        self._last_frame = time.perf_counter()
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
-        self.resize(148, 148)
+
+        self.resize(176, 176)
         self._place_initially()
 
     def _place_initially(self):
-        screen = self.screen().availableGeometry()
-        self.move(screen.right() - self.width() - 42, screen.bottom() - self.height() - 92)
+        screen = self.screen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            self.move(area.right() - self.width() - 42, area.bottom() - self.height() - 92)
 
-    def _tick(self):
-        self._phase += 0.025
-        self._voice_level += (self._voice_target - self._voice_level) * 0.16
+    def set_mode(self, mode: str):
+        """Set idle, listening, thinking, working, or completed."""
+        normalized = str(mode).lower()
+        if normalized == "completed":
+            normalized = "idle"
+        if normalized == "speaking":
+            normalized = "working"
+        if normalized not in _MOODS:
+            return
+        self._mode = normalized
+        if normalized != "listening":
+            self._voice_target = 0.0
         self.update()
 
     def set_voice_level(self, level: float):
         """Feed normalized microphone RMS/energy (0.0 to 1.0)."""
-        self._voice_target = max(0.0, min(1.0, float(level)))
-        if self._mode not in {"thinking", "working"}:
-            self._mode = "listening" if self._voice_target > 0.025 else "idle"
-
-    def set_mode(self, mode: str):
-        if mode in {"idle", "listening", "thinking", "working"}:
-            self._mode = mode
-            if mode != "listening":
-                self._voice_target = 0.0
-            self.update()
+        try:
+            self._voice_target = max(0.0, min(1.0, float(level)))
+        except (TypeError, ValueError):
+            self._voice_target = 0.0
 
     def set_mouse_control_active(self, active: bool):
-        """Show cyan cursor artwork only while the agent controls the mouse."""
+        """Hide the decorative idle arrow while the real Windows cursor is in control."""
         self._mouse_control_active = bool(active)
+        self.update()
+
+    def _read_activity(self, dt: float) -> float:
+        if self._mode == "listening":
+            return self._voice_target
+        if self._mode == "thinking":
+            return 0.14 + 0.08 * math.sin(self._time * 3.2)
+        if self._mode == "working":
+            self._syllable_time -= dt
+            if self._syllable_time <= 0:
+                pause = math.sin(self._time * 1.71) > 0.78
+                self._syllable_time = 0.38 if pause else 0.22
+                self._speech_target = 0.05 if pause else 0.35 + 0.5 * (
+                    0.5 + 0.5 * math.sin(self._time * 4.7)
+                )
+            return self._speech_target
+        return 0.06 + 0.04 * math.sin(self._time * 1.3)
+
+    def _tick(self):
+        now = time.perf_counter()
+        dt = min(max(now - self._last_frame, 0.0), 1.0 / 30.0)
+        self._last_frame = now
+        if dt <= 0:
+            return
+
+        self._time += dt
+        target_speed, target_spread = _MOODS[self._mode]
+        mood_ease = 1.0 - math.exp(-1.6 * dt)
+        self._speed += (target_speed - self._speed) * mood_ease
+        self._spread += (target_spread - self._spread) * mood_ease
+
+        wanted = max(0.0, min(1.0, self._read_activity(dt)))
+        smoothing = _ATTACK if wanted > self._level else _RELEASE
+        self._level += (wanted - self._level) * (1.0 - math.exp(-smoothing * dt))
+
+        for i, blob in enumerate(_BLOBS):
+            self._angles[i] += dt * self._speed * blob["rate"]
+
         self.update()
 
     def _toggle_expanded(self):
         self._expanded = not self._expanded
-        self.resize(264 if self._expanded else 148, 236 if self._expanded else 148)
+        self.resize(276 if self._expanded else 176, 260 if self._expanded else 176)
         self.update()
+
+    @staticmethod
+    def _mist_color(rgb: tuple[int, int, int], alpha: int) -> QColor:
+        return QColor(rgb[0], rgb[1], rgb[2], max(0, min(255, alpha)))
+
+    def _paint_mist(self, p: QPainter, cx: float, cy: float, radius: float):
+        # Clip every light layer to the sphere. Radial falloff gives the same
+        # soft, blurred-together mist without an expensive per-frame blur pass.
+        clip = QPainterPath()
+        clip.addEllipse(QRectF(cx - radius, cy - radius, radius * 2, radius * 2))
+        p.save()
+        p.setClipPath(clip)
+
+        blob_size = radius * 1.24
+        for i, blob in enumerate(_BLOBS):
+            angle = self._angles[i]
+            orbit = (self._spread + self._level * 0.03) * radius * 2.0
+            x = cx + math.cos(angle * blob["a"]) * orbit
+            y = cy + math.sin(angle * blob["b"]) * orbit
+            scale = 1.0 + self._level * (0.22 if i % 2 else 0.14)
+            blob_radius = blob_size * scale * 0.5
+
+            gradient = QRadialGradient(x, y, blob_radius)
+            r, g, b = blob["color"]
+            gradient.setColorAt(0.0, self._mist_color((r, g, b), int(120 * blob["opacity"])))
+            gradient.setColorAt(0.34, self._mist_color((r, g, b), int(78 * blob["opacity"])))
+            gradient.setColorAt(0.68, self._mist_color((r, g, b), int(20 * blob["opacity"])))
+            gradient.setColorAt(1.0, QColor(r, g, b, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(gradient)
+            p.drawEllipse(QRectF(x - blob_radius, y - blob_radius, blob_radius * 2, blob_radius * 2))
+
+        # A restrained central haze keeps the layers visually unified.
+        core = QRadialGradient(cx - radius * 0.08, cy - radius * 0.12, radius * 0.92)
+        core.setColorAt(0.0, QColor(113, 151, 222, 22))
+        core.setColorAt(0.62, QColor(89, 113, 191, 12))
+        core.setColorAt(1.0, QColor(70, 85, 150, 0))
+        p.setBrush(core)
+        p.drawEllipse(QRectF(cx - radius, cy - radius, radius * 2, radius * 2))
+        p.restore()
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -74,96 +199,106 @@ class MagicArrowOrb(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
         cx = self.width() / 2
-        cy = 72 if self._expanded else self.height() / 2
-        voice = self._voice_level
-        breathe = (math.sin(self._phase) + 1.0) * 0.5
-        thinking = self._mode == "thinking"
-        pulse = 1.0 + voice * 0.075 + breathe * 0.009
-        radius = 57 * pulse
+        cy = 82 if self._expanded else self.height() / 2
+        level = self._level
+        radius = 65.0 * (1.0 + level * 0.025)
 
-        bloom = QRadialGradient(cx, cy, radius * (1.55 + voice * 0.12))
-        bloom.setColorAt(0.0, QColor(130, 57, 211, 32 + int(voice * 30)))
-        bloom.setColorAt(0.48, QColor(116, 43, 195, 22 + int(voice * 24)))
-        bloom.setColorAt(1.0, QColor(91, 34, 155, 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(bloom)
-        p.drawEllipse(QRectF(cx - radius * 1.55, cy - radius * 1.55, radius * 3.1, radius * 3.1))
-
-        orb = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
-        body = QRadialGradient(cx - radius * .24, cy - radius * .34, radius * 1.5)
-        body.setColorAt(0.0, QColor(37, 24, 43, 42))
-        body.setColorAt(.58, QColor(15, 11, 22, 75))
-        body.setColorAt(1.0, QColor(8, 6, 13, 116))
-        p.setBrush(body)
-        p.setPen(QPen(QColor(190, 133, 215, 45), 0.9))
-        p.drawEllipse(orb)
-
-        rim = QConicalGradient(cx, cy, -90)
-        rim.setColorAt(0.00, QColor(255, 191, 225, 155))
-        rim.setColorAt(.18, QColor(183, 111, 218, 115))
-        rim.setColorAt(.43, QColor(130, 77, 217, 175))
-        rim.setColorAt(.68, QColor(204, 157, 255, 238))
-        rim.setColorAt(.82, QColor(255, 239, 255, 250))
-        rim.setColorAt(1.00, QColor(255, 191, 225, 155))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(rim, 2.0 + voice * 1.2))
-        p.drawEllipse(orb.adjusted(1, 1, -1, -1))
-
-        lower = QConicalGradient(cx, cy, 0)
-        lower.setColorAt(0.0, QColor(255, 255, 255, 0))
-        lower.setColorAt(.20, QColor(224, 190, 255, 70))
-        lower.setColorAt(.48, QColor(255, 247, 255, 245))
-        lower.setColorAt(.72, QColor(190, 139, 255, 185))
-        lower.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.setPen(QPen(lower, 2.3 + voice * 1.4))
-        p.drawArc(orb.adjusted(1.8, 1.8, -1.8, -1.8), 198 * 16, 145 * 16)
-
-        sheen = QLinearGradient(cx - 30, cy - radius + 3, cx + 20, cy - radius + 31)
-        sheen.setColorAt(0.0, QColor(255, 220, 247, 48))
-        sheen.setColorAt(.55, QColor(208, 151, 239, 14))
-        sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(sheen)
-        p.drawEllipse(QRectF(cx - 36, cy - radius + 5, 72, 22))
-
-        if thinking:
-            angle = self._phase * 1.8
-            dot_x = cx + math.cos(angle) * (radius + 7)
-            dot_y = cy + math.sin(angle) * (radius + 7)
-            dot = QRadialGradient(dot_x, dot_y, 11)
-            dot.setColorAt(0, QColor(238, 207, 255, 220))
-            dot.setColorAt(1, QColor(171, 103, 255, 0))
-            p.setBrush(dot)
-            p.drawEllipse(QRectF(dot_x - 11, dot_y - 11, 22, 22))
-
-        if self._mouse_control_active and self._renderer.isValid():
-            arrow_size = 62
-            self._renderer.render(p, QRectF(cx - arrow_size / 2, cy - arrow_size / 2, arrow_size, arrow_size))
-
-        if self._mode == "listening" or voice > 0.015:
-            ring = QRectF(orb).adjusted(-5 - voice * 5, -5 - voice * 5, 5 + voice * 5, 5 + voice * 5)
+        # Two slow, translucent rings carry energy outward from the orb.
+        for i in range(2):
+            ring_scale = 1.06 + i * 0.07 + level * (0.05 + i * 0.06)
+            ring = QRectF(
+                cx - radius * ring_scale,
+                cy - radius * ring_scale,
+                radius * 2 * ring_scale,
+                radius * 2 * ring_scale,
+            )
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(196, 137, 255, 65 + int(voice * 125)), 1.1 + voice * 1.8))
+            p.setPen(QPen(QColor(178, 191, 230, int(84 + level * 100 - i * 30)), 1.0))
             p.drawEllipse(ring)
 
+        # Ambient bloom.
+        bloom = QRadialGradient(cx, cy, radius * 1.58)
+        bloom.setColorAt(0.0, QColor(91, 124, 204, 32))
+        bloom.setColorAt(0.52, QColor(92, 83, 171, 19))
+        bloom.setColorAt(1.0, QColor(72, 77, 145, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(bloom)
+        p.drawEllipse(QRectF(cx - radius * 1.58, cy - radius * 1.58, radius * 3.16, radius * 3.16))
+
+        orb = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
+        body = QRadialGradient(cx - radius * 0.28, cy - radius * 0.34, radius * 1.52)
+        body.setColorAt(0.0, QColor(30, 35, 57, 238))
+        body.setColorAt(0.62, QColor(18, 22, 39, 248))
+        body.setColorAt(1.0, QColor(9, 12, 25, 252))
+        p.setBrush(body)
+        p.setPen(QPen(QColor(188, 205, 241, 34), 0.8))
+        p.drawEllipse(orb)
+
+        self._paint_mist(p, cx, cy, radius)
+
+        # Glass shell: upper specular edge and a shaded lower hemisphere.
+        shell = QLinearGradient(cx, cy - radius, cx, cy + radius)
+        shell.setColorAt(0.0, QColor(255, 255, 255, 38))
+        shell.setColorAt(0.35, QColor(220, 231, 255, 5))
+        shell.setColorAt(0.72, QColor(9, 13, 28, 30))
+        shell.setColorAt(1.0, QColor(4, 7, 18, 112))
+        p.setBrush(shell)
+        p.setPen(QPen(QColor(223, 232, 255, 42), 1.0))
+        p.drawEllipse(orb.adjusted(1, 1, -1, -1))
+
+        highlight = QRadialGradient(cx - radius * 0.28, cy - radius * 0.77, radius * 0.58)
+        highlight.setColorAt(0.0, QColor(255, 255, 255, 62))
+        highlight.setColorAt(0.35, QColor(223, 236, 255, 22))
+        highlight.setColorAt(1.0, QColor(220, 235, 255, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(highlight)
+        p.drawEllipse(QRectF(cx - radius * 0.86, cy - radius * 1.03, radius * 1.25, radius * 0.7))
+
+        # A faint moving highlight gives thinking a shared, slow swirl.
+        if self._mode == "thinking":
+            angle = self._time * 0.72
+            dx = math.cos(angle) * radius * 0.78
+            dy = math.sin(angle) * radius * 0.78
+            glint = QRadialGradient(cx + dx, cy + dy, radius * 0.25)
+            glint.setColorAt(0.0, QColor(205, 220, 255, 42))
+            glint.setColorAt(1.0, QColor(150, 170, 255, 0))
+            p.setBrush(glint)
+            p.drawEllipse(QRectF(cx + dx - radius * 0.25, cy + dy - radius * 0.25, radius * 0.5, radius * 0.5))
+
+        # Decorative cyan cursor belongs to idle only. Real cursor control is
+        # an independent system layer and never gets replaced by this artwork.
+        if self._mode == "idle" and not self._mouse_control_active and self._renderer.isValid():
+            arrow_size = 58
+            self._renderer.render(
+                p,
+                QRectF(cx - arrow_size / 2 + 1, cy - arrow_size / 2 + 1, arrow_size, arrow_size),
+            )
+
         if self._expanded:
-            self._paint_panel(p, cx, 145)
+            self._paint_panel(p, 145)
         p.end()
 
-    def _paint_panel(self, p, cx: float, top: float):
-        panel = QRectF(8, top, self.width() - 16, 76)
+    def _paint_panel(self, p: QPainter, top: float):
+        panel = QRectF(8, top, self.width() - 16, 88)
         path = QPainterPath()
         path.addRoundedRect(panel, 19, 19)
-        p.setPen(QPen(QColor(194, 151, 224, 82), 1))
-        p.setBrush(QColor(15, 10, 22, 205))
+        p.setPen(QPen(QColor(173, 190, 232, 66), 1))
+        p.setBrush(QColor(12, 16, 31, 224))
         p.drawPath(path)
-        p.setPen(QColor(247, 237, 255, 238))
+
+        p.setPen(QColor(239, 245, 255, 238))
         p.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
-        p.drawText(QRectF(22, top + 13, panel.width() - 40, 18), Qt.AlignmentFlag.AlignLeft, "MAGIC ARROW")
-        p.setPen(QColor(198, 177, 211, 220))
+        p.drawText(QRectF(22, top + 14, panel.width() - 40, 18), Qt.AlignmentFlag.AlignLeft, "MAGIC ARROW")
+
+        p.setPen(QColor(174, 190, 221, 225))
         p.setFont(QFont("Segoe UI", 8))
-        status = {"idle": "Ready when you are", "listening": "Listening…", "thinking": "Thinking…", "working": "Working…"}.get(self._mode, "Ready")
-        p.drawText(QRectF(22, top + 39, panel.width() - 40, 16), Qt.AlignmentFlag.AlignLeft, status)
+        status = {
+            "idle": "Ready when you are",
+            "listening": "Listening…",
+            "thinking": "Thinking…",
+            "working": "Working…",
+        }[self._mode]
+        p.drawText(QRectF(22, top + 42, panel.width() - 40, 16), Qt.AlignmentFlag.AlignLeft, status)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
