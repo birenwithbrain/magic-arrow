@@ -20,7 +20,7 @@ def main():
 
     orb = MagicArrowOrb(ROOT / "assets" / "magic-arrow-cursor.svg")
     microphone = MicrophoneInput(parent=orb)
-    recognizer = SpeechRecognizer(model_size="base", parent=orb)
+    recognizer = SpeechRecognizer(model_size="small", parent=orb)
 
     microphone.level_changed.connect(orb.set_voice_level)
 
