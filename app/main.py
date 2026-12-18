@@ -32,6 +32,8 @@ def main():
         orb.set_mode("listening" if active else "idle")
         if active:
             conversation_pill.show_status("Listening…")
+        else:
+            conversation_pill.show_status("Processing your voice…")
 
     def on_transcription(text: str):
         conversation_pill.show_message("You", text)
