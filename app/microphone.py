@@ -19,6 +19,12 @@ class MicrophoneInput(QObject):
     error_occurred = Signal(str)
     started = Signal(str)
 
+    # 16 kHz / 512 samples ~= 32 ms per callback.
+    # Keep Listening active through normal gaps between syllables and words.
+    _MIN_THRESHOLD = 0.0045
+    _NOISE_MULTIPLIER = 2.5
+    _RELEASE_BLOCKS = 28  # ~896 ms hangover before returning to Idle
+
     def __init__(
         self,
         samplerate: int = 16_000,
@@ -32,7 +38,7 @@ class MicrophoneInput(QObject):
         self.device = device
         self._stream: sd.InputStream | None = None
         self._lock = threading.Lock()
-        self._noise_floor = 0.003
+        self._noise_floor = 0.002
         self._smoothed_level = 0.0
         self._voice_active = False
         self._attack_blocks = 0
@@ -83,6 +89,8 @@ class MicrophoneInput(QObject):
         with self._lock:
             self._voice_active = False
             self._smoothed_level = 0.0
+            self._attack_blocks = 0
+            self._release_blocks = 0
         self.level_changed.emit(0.0)
         self.voice_activity_changed.emit(False)
 
@@ -97,14 +105,23 @@ class MicrophoneInput(QObject):
         rms = float(np.sqrt(np.mean(np.square(samples), dtype=np.float64)))
         peak = float(np.max(np.abs(samples))) if samples.size else 0.0
 
-        # Adapt slowly to the room's noise floor, but only while not speaking.
-        threshold = max(0.010, self._noise_floor * 2.7)
         with self._lock:
-            if not self._voice_active and rms < threshold * 1.6:
-                self._noise_floor = (self._noise_floor * 0.985) + (rms * 0.015)
+            threshold = max(
+                self._MIN_THRESHOLD,
+                self._noise_floor * self._NOISE_MULTIPLIER,
+            )
 
-            threshold = max(0.010, self._noise_floor * 2.7)
-            if rms > threshold:
+            # Learn the room noise only while idle, and very gradually.
+            # This prevents speech itself from lifting the detection threshold.
+            if not self._voice_active and rms < threshold * 1.8:
+                self._noise_floor = (self._noise_floor * 0.992) + (rms * 0.008)
+
+            threshold = max(
+                self._MIN_THRESHOLD,
+                self._noise_floor * self._NOISE_MULTIPLIER,
+            )
+
+            if rms >= threshold:
                 self._attack_blocks += 1
                 self._release_blocks = 0
                 if not self._voice_active and self._attack_blocks >= 2:
@@ -113,19 +130,26 @@ class MicrophoneInput(QObject):
                 else:
                     activity_changed = False
             else:
-                self._release_blocks += 1
                 self._attack_blocks = 0
-                if self._voice_active and self._release_blocks >= 12:
-                    self._voice_active = False
-                    activity_changed = True
+                if self._voice_active:
+                    self._release_blocks += 1
+                    if self._release_blocks >= self._RELEASE_BLOCKS:
+                        self._voice_active = False
+                        self._release_blocks = 0
+                        activity_changed = True
+                    else:
+                        activity_changed = False
                 else:
+                    self._release_blocks = 0
                     activity_changed = False
 
-            # Map useful speech energy to 0..1 while retaining quiet speech.
-            raw_level = min(1.0, max(0.0, (rms - threshold * 0.45) / 0.16))
+            # More useful dynamic range for ordinary laptop microphones.
+            # Typical speech should produce a clearly visible 0.2..0.8 level.
+            raw_level = min(1.0, max(0.0, (rms - threshold * 0.35) / 0.055))
             if peak > 0.98:
                 raw_level = min(raw_level, 0.85)
-            smoothing = 0.55 if raw_level > self._smoothed_level else 0.20
+
+            smoothing = 0.62 if raw_level > self._smoothed_level else 0.16
             self._smoothed_level += (raw_level - self._smoothed_level) * smoothing
             level = self._smoothed_level
             voice_active = self._voice_active
