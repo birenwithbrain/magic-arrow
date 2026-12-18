@@ -216,22 +216,22 @@ class MagicArrowOrb(QWidget):
             p.setPen(QPen(QColor(178, 191, 230, int(84 + level * 100 - i * 30)), 1.0))
             p.drawEllipse(ring)
 
-        # Electric-cyan halo, colour-matched to the decorative arrow.
-        # The brightest band sits just outside the glass shell so the orb
-        # keeps its dark centre while gaining a clearly visible blue aura.
-        halo = QRadialGradient(cx, cy, radius * 1.92)
-        # Broad, low-contrast halo: a gentle peak near the shell and a long
-        # multi-stop fade so no visible band or hard edge forms.
+        # Soft electric-cyan aura. The gradient and its drawing bounds use
+        # the same radius so the fade reaches true transparency at every edge.
+        # The orb body is painted over its inner half, leaving a smooth halo
+        # that is strongest beside the glass and gently disappears outward.
+        halo_radius = radius * 1.92
+        halo = QRadialGradient(cx, cy, halo_radius)
         halo.setColorAt(0.0, QColor(0, 195, 255, 0))
         halo.setColorAt(0.48, QColor(0, 195, 255, 0))
-        halo.setColorAt(0.56, QColor(0, 195, 255, 22))
-        halo.setColorAt(0.64, QColor(0, 195, 255, 30))
-        halo.setColorAt(0.74, QColor(0, 195, 255, 22))
-        halo.setColorAt(0.86, QColor(0, 195, 255, 9))
+        halo.setColorAt(0.52, QColor(0, 195, 255, 38))
+        halo.setColorAt(0.62, QColor(0, 195, 255, 27))
+        halo.setColorAt(0.76, QColor(0, 195, 255, 13))
+        halo.setColorAt(0.90, QColor(0, 195, 255, 3))
         halo.setColorAt(1.0, QColor(0, 195, 255, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(halo)
-        p.drawEllipse(QRectF(cx - radius * 1.72, cy - radius * 1.72, radius * 3.44, radius * 3.44))
+        p.drawEllipse(QRectF(cx - halo_radius, cy - halo_radius, halo_radius * 2, halo_radius * 2))
 
         # Ambient bloom.
         bloom = QRadialGradient(cx, cy, radius * 1.58)
