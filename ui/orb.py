@@ -165,20 +165,24 @@ class MagicArrowOrb(QWidget):
         p.save()
         p.setClipPath(clip)
 
-        blob_size = radius * 1.24
+        # Voice level changes the mist's travel distance and volume, while
+        # leaving the calm idle composition exactly as it was.
+        voice_motion = self._level if self._mode == "listening" else 0.0
+        blob_size = radius * (1.24 + voice_motion * 0.10)
         for i, blob in enumerate(_BLOBS):
             angle = self._angles[i]
-            orbit = (self._spread + self._level * 0.03) * radius * 2.0
+            orbit = (self._spread + voice_motion * 0.16) * radius * 2.0
             x = cx + math.cos(angle * blob["a"]) * orbit
             y = cy + math.sin(angle * blob["b"]) * orbit
-            scale = 1.0 + self._level * (0.22 if i % 2 else 0.14)
+            scale = 1.0 + voice_motion * (0.42 if i % 2 else 0.30)
             blob_radius = blob_size * scale * 0.5
 
             gradient = QRadialGradient(x, y, blob_radius)
             r, g, b = blob["color"]
-            gradient.setColorAt(0.0, self._mist_color((r, g, b), int(158 * blob["opacity"])))
-            gradient.setColorAt(0.34, self._mist_color((r, g, b), int(104 * blob["opacity"])))
-            gradient.setColorAt(0.68, self._mist_color((r, g, b), int(30 * blob["opacity"])))
+            alpha_boost = 1.0 + voice_motion * 0.22
+            gradient.setColorAt(0.0, self._mist_color((r, g, b), int(158 * blob["opacity"] * alpha_boost)))
+            gradient.setColorAt(0.34, self._mist_color((r, g, b), int(104 * blob["opacity"] * alpha_boost)))
+            gradient.setColorAt(0.68, self._mist_color((r, g, b), int(30 * blob["opacity"] * alpha_boost)))
             gradient.setColorAt(1.0, QColor(r, g, b, 0))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(gradient)
@@ -200,12 +204,14 @@ class MagicArrowOrb(QWidget):
 
         cx = self.width() / 2
         cy = 82 if self._expanded else self.height() / 2
-        level = self._level
-        radius = 39.0 * (1.0 + level * 0.035)
+        level = self._level if self._mode == "listening" else 0.0
+        # A restrained physical pulse, visible at speech peaks without
+        # changing the orb's idle dimensions or silhouette.
+        radius = 39.0 * (1.0 + level * 0.075)
 
         # Two slow, translucent rings carry energy outward from the orb.
         for i in range(2):
-            ring_scale = 1.06 + i * 0.07 + level * (0.05 + i * 0.06)
+            ring_scale = 1.06 + i * 0.07 + level * (0.14 + i * 0.10)
             ring = QRectF(
                 cx - radius * ring_scale,
                 cy - radius * ring_scale,
@@ -213,7 +219,7 @@ class MagicArrowOrb(QWidget):
                 radius * 2 * ring_scale,
             )
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.setPen(QPen(QColor(178, 191, 230, int(84 + level * 100 - i * 30)), 1.0))
+            p.setPen(QPen(QColor(178, 191, 230, int(84 + level * 105 - i * 30)), 1.0 + level * 0.6))
             p.drawEllipse(ring)
 
         # Soft electric-cyan aura. The gradient and its drawing bounds use
