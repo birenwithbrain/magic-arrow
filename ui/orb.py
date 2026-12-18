@@ -75,7 +75,7 @@ class MagicArrowOrb(QWidget):
         self._timer.timeout.connect(self._tick)
         self._timer.start(16)
 
-        self.resize(128, 128)
+        self.resize(144, 144)
         self._place_initially()
 
     def _place_initially(self):
@@ -150,7 +150,7 @@ class MagicArrowOrb(QWidget):
 
     def _toggle_expanded(self):
         self._expanded = not self._expanded
-        self.resize(220 if self._expanded else 128, 220 if self._expanded else 128)
+        self.resize(220 if self._expanded else 144, 220 if self._expanded else 144)
         self.update()
 
     @staticmethod
@@ -201,7 +201,7 @@ class MagicArrowOrb(QWidget):
         cx = self.width() / 2
         cy = 82 if self._expanded else self.height() / 2
         level = self._level
-        radius = 43.0 * (1.0 + level * 0.035)
+        radius = 39.0 * (1.0 + level * 0.035)
 
         # Two slow, translucent rings carry energy outward from the orb.
         for i in range(2):
