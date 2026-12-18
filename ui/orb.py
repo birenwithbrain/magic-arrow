@@ -176,9 +176,9 @@ class MagicArrowOrb(QWidget):
 
             gradient = QRadialGradient(x, y, blob_radius)
             r, g, b = blob["color"]
-            gradient.setColorAt(0.0, self._mist_color((r, g, b), int(120 * blob["opacity"])))
-            gradient.setColorAt(0.34, self._mist_color((r, g, b), int(78 * blob["opacity"])))
-            gradient.setColorAt(0.68, self._mist_color((r, g, b), int(20 * blob["opacity"])))
+            gradient.setColorAt(0.0, self._mist_color((r, g, b), int(158 * blob["opacity"])))
+            gradient.setColorAt(0.34, self._mist_color((r, g, b), int(104 * blob["opacity"])))
+            gradient.setColorAt(0.68, self._mist_color((r, g, b), int(30 * blob["opacity"])))
             gradient.setColorAt(1.0, QColor(r, g, b, 0))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(gradient)
@@ -186,8 +186,8 @@ class MagicArrowOrb(QWidget):
 
         # A restrained central haze keeps the layers visually unified.
         core = QRadialGradient(cx - radius * 0.08, cy - radius * 0.12, radius * 0.92)
-        core.setColorAt(0.0, QColor(113, 151, 222, 22))
-        core.setColorAt(0.62, QColor(89, 113, 191, 12))
+        core.setColorAt(0.0, QColor(105, 158, 245, 42))
+        core.setColorAt(0.62, QColor(91, 119, 220, 24))
         core.setColorAt(1.0, QColor(70, 85, 150, 0))
         p.setBrush(core)
         p.drawEllipse(QRectF(cx - radius, cy - radius, radius * 2, radius * 2))
@@ -220,10 +220,12 @@ class MagicArrowOrb(QWidget):
         # The brightest band sits just outside the glass shell so the orb
         # keeps its dark centre while gaining a clearly visible blue aura.
         halo = QRadialGradient(cx, cy, radius * 1.72)
+        # Peak just outside the orb, then a smooth outward fade.
         halo.setColorAt(0.0, QColor(0, 195, 255, 0))
-        halo.setColorAt(0.68, QColor(0, 195, 255, 0))
-        halo.setColorAt(0.82, QColor(0, 195, 255, 30))
-        halo.setColorAt(0.94, QColor(0, 195, 255, 72))
+        halo.setColorAt(0.54, QColor(0, 195, 255, 0))
+        halo.setColorAt(0.60, QColor(0, 195, 255, 54))
+        halo.setColorAt(0.70, QColor(0, 195, 255, 34))
+        halo.setColorAt(0.86, QColor(0, 195, 255, 10))
         halo.setColorAt(1.0, QColor(0, 195, 255, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(halo)
@@ -240,8 +242,8 @@ class MagicArrowOrb(QWidget):
 
         orb = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
         body = QRadialGradient(cx - radius * 0.28, cy - radius * 0.34, radius * 1.52)
-        body.setColorAt(0.0, QColor(30, 35, 57, 238))
-        body.setColorAt(0.62, QColor(18, 22, 39, 248))
+        body.setColorAt(0.0, QColor(34, 45, 76, 240))
+        body.setColorAt(0.62, QColor(19, 25, 48, 248))
         body.setColorAt(1.0, QColor(9, 12, 25, 252))
         p.setBrush(body)
         p.setPen(QPen(QColor(188, 205, 241, 34), 0.8))
