@@ -10,6 +10,7 @@ if str(ROOT) not in sys.path:
 from app.microphone import MicrophoneInput
 from app.speech_recognition import SpeechRecognizer
 from ui.orb import MagicArrowOrb
+from ui.conversation_pill import ConversationPill
 
 
 def main():
@@ -21,6 +22,7 @@ def main():
     orb = MagicArrowOrb(ROOT / "assets" / "magic-arrow-cursor.svg")
     microphone = MicrophoneInput(parent=orb)
     recognizer = SpeechRecognizer(model_size="small", parent=orb)
+    conversation_pill = ConversationPill(orb)
 
     microphone.level_changed.connect(orb.set_voice_level)
 
@@ -28,6 +30,11 @@ def main():
         # The mic stays armed in the background. Listening remains visible
         # until VAD detects the end of the utterance.
         orb.set_mode("listening" if active else "idle")
+        if active:
+            conversation_pill.show_status("Listening…")
+
+    def on_transcription(text: str):
+        conversation_pill.show_message("You", text)
 
     def on_microphone_error(message: str):
         print(message, file=sys.stderr)
@@ -35,12 +42,14 @@ def main():
 
     microphone.voice_activity_changed.connect(on_voice_activity)
     microphone.speech_ready.connect(recognizer.submit_audio)
+    recognizer.transcription_ready.connect(on_transcription)
     microphone.error_occurred.connect(on_microphone_error)
 
     # Keep explicit references for the lifetime of the application.
     app.magic_arrow_orb = orb
     app.magic_arrow_microphone = microphone
     app.magic_arrow_recognizer = recognizer
+    app.magic_arrow_conversation_pill = conversation_pill
 
     orb.show()
     recognizer.start()
