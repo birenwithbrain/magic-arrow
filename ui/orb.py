@@ -216,6 +216,19 @@ class MagicArrowOrb(QWidget):
             p.setPen(QPen(QColor(178, 191, 230, int(84 + level * 100 - i * 30)), 1.0))
             p.drawEllipse(ring)
 
+        # Electric-cyan halo, colour-matched to the decorative arrow.
+        # The brightest band sits just outside the glass shell so the orb
+        # keeps its dark centre while gaining a clearly visible blue aura.
+        halo = QRadialGradient(cx, cy, radius * 1.72)
+        halo.setColorAt(0.0, QColor(0, 195, 255, 0))
+        halo.setColorAt(0.68, QColor(0, 195, 255, 0))
+        halo.setColorAt(0.82, QColor(0, 195, 255, 30))
+        halo.setColorAt(0.94, QColor(0, 195, 255, 72))
+        halo.setColorAt(1.0, QColor(0, 195, 255, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QRectF(cx - radius * 1.72, cy - radius * 1.72, radius * 3.44, radius * 3.44))
+
         # Ambient bloom.
         bloom = QRadialGradient(cx, cy, radius * 1.58)
         bloom.setColorAt(0.0, QColor(91, 124, 204, 32))
