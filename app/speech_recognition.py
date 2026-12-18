@@ -13,7 +13,7 @@ class SpeechRecognizer(QObject):
     transcription_ready = Signal(str)
     error_occurred = Signal(str)
 
-    def __init__(self, model_size: str = "base", parent: QObject | None = None):
+    def __init__(self, model_size: str = "small", parent: QObject | None = None):
         super().__init__(parent)
         self.model_size = model_size
         self._queue: queue.Queue[np.ndarray | None] = queue.Queue()
@@ -34,7 +34,7 @@ class SpeechRecognizer(QObject):
         """Queue one completed speech utterance without blocking the audio callback."""
         if self._stopping or audio.size == 0:
             return
-        self._queue.put(audio.astype(np.float32, copy=False))
+        self._queue.put(np.asarray(audio, dtype=np.float32))
 
     def stop(self) -> None:
         self._stopping = True
@@ -50,6 +50,24 @@ class SpeechRecognizer(QObject):
                 return
 
             try:
+                audio = np.ascontiguousarray(audio, dtype=np.float32)
+                duration = audio.size / 16_000
+                rms = float(np.sqrt(np.mean(np.square(audio), dtype=np.float64)))
+                peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+                print(
+                    f"[Magic Arrow] Audio: {duration:.2f}s | "
+                    f"RMS: {rms:.4f} | peak: {peak:.4f}",
+                    flush=True,
+                )
+
+                if duration < 0.45:
+                    print(
+                        "[Magic Arrow] Recording is very short; "
+                        "speak a little longer and try again.",
+                        flush=True,
+                    )
+                    continue
+
                 if model is None:
                     print(
                         f"[Magic Arrow] Loading Whisper '{self.model_size}' "
@@ -65,12 +83,17 @@ class SpeechRecognizer(QObject):
                     )
                     print("[Magic Arrow] Whisper is ready.", flush=True)
 
+                # The microphone VAD already segments utterances. Disable the
+                # second VAD pass so it cannot trim quiet words a second time.
                 segments, info = model.transcribe(
                     audio,
-                    language=None,
-                    beam_size=1,
-                    vad_filter=True,
+                    language="en",
+                    beam_size=5,
+                    best_of=5,
+                    temperature=0.0,
+                    vad_filter=False,
                     condition_on_previous_text=False,
+                    initial_prompt="Magic Arrow.",
                 )
                 text = " ".join(segment.text.strip() for segment in segments).strip()
                 if text:
