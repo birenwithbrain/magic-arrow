@@ -26,14 +26,16 @@ class ScreenInspector:
     can be added as a separate fallback later.
     """
 
-    def __init__(self) -> None:
-        try:
-            from pywinauto import Desktop
-        except ImportError as exc:
-            raise RuntimeError(
-                "Screen inspection requires pywinauto. Install project requirements."
-            ) from exc
-        self._desktop_type = Desktop
+    def __init__(self, desktop_factory=None) -> None:
+        if desktop_factory is None:
+            try:
+                from pywinauto import Desktop
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Screen inspection requires pywinauto. Install project requirements."
+                ) from exc
+            desktop_factory = Desktop
+        self._desktop_type = desktop_factory
 
     def list_windows(self) -> list[dict]:
         desktop = self._desktop_type(backend="uia")
