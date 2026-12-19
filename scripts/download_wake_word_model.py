@@ -29,7 +29,7 @@ def main() -> int:
         archive.unlink(missing_ok=True)
 
     raw_keywords = MODEL_DIR / "keywords_raw.txt"
-    raw_keywords.write_text("MAGIC\n", encoding="utf-8")
+    raw_keywords.write_text("ARROW\n", encoding="utf-8")
     output_keywords = MODEL_DIR / "keywords.txt"
 
     cli = shutil.which("sherpa-onnx-cli")
@@ -48,7 +48,7 @@ def main() -> int:
     subprocess.run(command, check=True)
     raw_keywords.unlink(missing_ok=True)
     print(f"Wake-word model ready: {MODEL_DIR}")
-    print("Keyword configured: MAGIC")
+    print("Keyword configured: ARROW")
     return 0
 
 
