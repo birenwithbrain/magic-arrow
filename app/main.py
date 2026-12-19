@@ -60,8 +60,8 @@ def main():
         begin_idle_countdown()
 
     def on_wake_word(keyword: str):
-        microphone.suppress_until_silence()
         wake_from_sleep()
+        microphone.suppress_until_silence()
         print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
 
     sleep_timer.timeout.connect(enter_sleep)
