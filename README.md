@@ -4,6 +4,14 @@ A standalone Windows floating-orb assistant built with Python and PySide6.
 
 ## Current milestone
 
+- Windows Control Engine v1 is being developed on `milestone-05-windows-control-engine`.
+- Guarded mouse movement/click/scroll and keyboard typing/press/hotkey primitives are implemented with PyAutoGUI.
+- Windows UI Automation inspection lists visible windows and accessible controls using pywinauto.
+- Semantic element actions can locate a named accessible control in a selected window, then click or type into it without guessing coordinates.
+- Custom-rendered controls that expose no UI Automation metadata still need a screenshot/OCR or visual grounding fallback.
+- Desktop actions are routed through the existing action executor and the Qwen plan schema supports these operation types.
+- Mouse coordinates are bounds-checked, text and scroll operations are capped, keyboard shortcuts are allowlisted, and PyAutoGUI failsafe is enabled.
+
 - Visual orb and cursor artwork are complete and locked.
 - Microphone capture runs in a PortAudio callback thread.
 - RMS audio energy drives the listening animation.

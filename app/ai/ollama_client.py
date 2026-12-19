@@ -69,11 +69,31 @@ PLAN_SCHEMA = {
                             "play_media",
                             "search_web",
                             "none",
+                            "mouse_move",
+                            "mouse_click",
+                            "scroll",
+                            "type_text",
+                            "press_key",
+                            "hotkey",
+                            "inspect_windows",
+                            "inspect_window",
+                            "click_element",
+                            "type_into_element",
                         ],
                     },
                     "target": {"type": "string"},
                     "query": {"type": "string"},
                     "requires_confirmation": {"type": "boolean"},
+                    "x": {"type": "integer"},
+                    "y": {"type": "integer"},
+                    "button": {"type": "string", "enum": ["left", "right", "middle"]},
+                    "clicks": {"type": "integer"},
+                    "amount": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "key": {"type": "string"},
+                    "keys": {"type": "array", "items": {"type": "string"}},
+                    "name": {"type": "string"},
+                    "window": {"type": "string"},
                 },
                 "required": [
                     "type",
@@ -285,7 +305,7 @@ class OllamaPlanner(QObject):
             "Use search_web when the user wants information searched "
             "rather than a particular website opened. "
             "Never put a website name in the query field of open_app. "
-            "Use none when there is no desktop action. "
+            "Use mouse_move with integer x and y coordinates, mouse_click with x and y and optional button/clicks, scroll with amount, type_text with text, press_key with key, or hotkey with keys. Use inspect_windows to list visible app windows, inspect_window with a window title to list its accessible controls, click_element with an exact accessible element name and optional window title, and type_into_element with an exact accessible element name, text, and optional window title. Prefer semantic element actions over guessed coordinates. Never guess screen coordinates or UI labels. Use none when there is no desktop action. "
 
             "Opening an allowlisted local app and navigating to a website "
             "explicitly requested by the user do not require confirmation. "
@@ -435,18 +455,25 @@ class OllamaPlanner(QObject):
             "play_media",
             "search_web",
             "none",
+            "mouse_move",
+            "mouse_click",
+            "scroll",
+            "type_text",
+            "press_key",
+            "hotkey",
+            "inspect_windows",
+            "inspect_window",
+            "click_element",
+            "type_into_element",
         }
 
         for action in actions:
             if not isinstance(action, dict):
                 raise RuntimeError("The AI plan contains an invalid action.")
 
-            if set(action) != {
-                "type",
-                "target",
-                "query",
-                "requires_confirmation",
-            }:
+            required_fields = {"type", "target", "query", "requires_confirmation"}
+            allowed_fields = required_fields | {"x", "y", "button", "clicks", "amount", "text", "key", "keys", "name", "window"}
+            if not required_fields.issubset(action) or not set(action).issubset(allowed_fields):
                 raise RuntimeError("An action contains unexpected or missing fields.")
 
             if action.get("type") not in allowed:
@@ -464,6 +491,31 @@ class OllamaPlanner(QObject):
                 raise RuntimeError(
                     "An action is missing its confirmation flag."
                 )
+
+            if action["type"] in {"mouse_move", "mouse_click"} and not all(
+                isinstance(action.get(key), int) and not isinstance(action.get(key), bool)
+                for key in ("x", "y")
+            ):
+                raise RuntimeError(f"{action['type']} requires integer x and y coordinates.")
+
+            if action["type"] == "scroll" and (
+                not isinstance(action.get("amount"), int) or isinstance(action.get("amount"), bool)
+                or not -10 <= action["amount"] <= 10 or action["amount"] == 0
+            ):
+                raise RuntimeError("scroll requires an integer amount from -10 to 10.")
+
+            if action["type"] in {"type_text", "type_into_element"} and not isinstance(action.get("text"), str):
+                raise RuntimeError(f"{action['type']} requires a text string.")
+            if action["type"] in {"click_element", "type_into_element"} and not isinstance(action.get("name"), str):
+                raise RuntimeError(f"{action['type']} requires an element name.")
+            if action["type"] == "inspect_window" and not isinstance(action.get("window"), str):
+                raise RuntimeError("inspect_window requires a window title.")
+            if action["type"] == "inspect_windows" and action.get("window"):
+                raise RuntimeError("inspect_windows does not accept a window title.")
+            if action["type"] == "press_key" and not isinstance(action.get("key"), str):
+                raise RuntimeError("press_key requires a key string.")
+            if action["type"] == "hotkey" and not isinstance(action.get("keys"), list):
+                raise RuntimeError("hotkey requires a list of keys.")
 
             if action["type"] == "open_url":
                 target = action["target"]
