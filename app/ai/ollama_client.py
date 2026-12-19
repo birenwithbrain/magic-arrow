@@ -228,22 +228,51 @@ class OllamaPlanner(QObject):
         clauses = re.split(r"[.!?]+", cleaned)
         command = clauses[-1].strip() if clauses else cleaned
 
-        if re.fullmatch(r"scroll\s+down", command):
+        down = re.fullmatch(
+            r"(?:scroll|roll)\s+down(?:\s+(\d+)\s+notches?)?(?:\s*,\s*(?:scroll|roll)\s+down)*",
+            command,
+        )
+        if down:
+            repeats = command.count("scroll down") + command.count("roll down")
+            notches = int(down.group(1) or 3)
+            amount = -min(10, max(1, notches * max(1, repeats)))
             return {
                 "intent": "desktop_action",
                 "response": "Scrolling down.",
                 "actions": [{
                     "type": "scroll", "target": "", "query": "",
-                    "requires_confirmation": False, "amount": -3,
+                    "requires_confirmation": False, "amount": amount,
                 }],
             }
-        if re.fullmatch(r"scroll\s+up", command):
+        up = re.fullmatch(
+            r"(?:scroll|roll)\s+up(?:\s+(\d+)\s+notches?)?(?:\s*,\s*(?:scroll|roll)\s+up)*",
+            command,
+        )
+        if up:
+            repeats = command.count("scroll up") + command.count("roll up")
+            notches = int(up.group(1) or 3)
+            amount = min(10, max(1, notches * max(1, repeats)))
             return {
                 "intent": "desktop_action",
                 "response": "Scrolling up.",
                 "actions": [{
                     "type": "scroll", "target": "", "query": "",
-                    "requires_confirmation": False, "amount": 3,
+                    "requires_confirmation": False, "amount": amount,
+                }],
+            }
+        click_element = re.fullmatch(
+            r"(?:please\s+)?click\s+(?:in\s+)?(?:the\s+)?(.+?)\s+(?:box|field)",
+            command,
+        )
+        if click_element:
+            element_name = f"{click_element.group(1).strip()} box"
+            return {
+                "intent": "desktop_action",
+                "response": f"Looking for the {element_name}.",
+                "actions": [{
+                    "type": "click_element", "target": "", "query": "",
+                    "requires_confirmation": False, "name": element_name,
+                    "window": "",
                 }],
             }
         if re.fullmatch(r"(?:please\s+)?click", command):
@@ -351,7 +380,7 @@ class OllamaPlanner(QObject):
             "Use search_web when the user wants information searched "
             "rather than a particular website opened. "
             "Never put a website name in the query field of open_app. "
-            "Use mouse_move with integer x and y coordinates, mouse_click with x and y and optional button/clicks, scroll with amount, type_text with text, press_key with key, or hotkey with keys. Use inspect_windows to list visible app windows, inspect_window with a window title to list its accessible controls, click_element with an exact accessible element name and optional window title, and type_into_element with an exact accessible element name, text, and optional window title. Prefer semantic element actions over guessed coordinates. Never guess screen coordinates or UI labels. Use none when there is no desktop action. "
+            "Use mouse_move or mouse_click with integer x and y coordinates ONLY when the user explicitly supplies coordinates. Never invent coordinates, including (0, 0). For a named UI control, use click_element or type_into_element with its exact accessible name; if the name is uncertain, inspect the window or ask the user. Use scroll with a signed integer amount, type_text with text only when the user clearly requests typing, press_key with key, or hotkey with keys. Use inspect_windows to list visible app windows, inspect_window with a window title to list accessible controls. Never turn action words such as click, type, scroll, or move into website names. Website navigation requires a clear website-opening intent. Never guess screen coordinates or UI labels. Use none when there is no desktop action. "
 
             "Opening an allowlisted local app and navigating to a website "
             "explicitly requested by the user do not require confirmation. "
