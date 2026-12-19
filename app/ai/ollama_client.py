@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, Signal
 
+from app.app_registry import resolve_app_name, supported_app_names
+
 
 WEBSITE_HOMEpages = {
     "youtube": "https://www.youtube.com/",
@@ -195,20 +197,7 @@ class OllamaPlanner(QObject):
         spoken_name = re.sub(r"\s+(?:app|application)$", "", match.group(1))
         spoken_name = spoken_name.strip(" .!?")
 
-        aliases = {
-            "notepad": "Notepad",
-            "note pad": "Notepad",
-            "north bear": "Notepad",
-            "calculator": "Calculator",
-            "calc": "Calculator",
-            "edge": "Microsoft Edge",
-            "microsoft edge": "Microsoft Edge",
-            "whatsapp": "WhatsApp",
-            "whats app": "WhatsApp",
-            "what sapp": "WhatsApp",
-            "what is app": "WhatsApp",
-        }
-        return aliases.get(spoken_name)
+        return resolve_app_name(spoken_name)
 
     def _request_plan(self, text: str) -> dict:
         app_target = self._simple_open_app_target(text)
@@ -282,8 +271,9 @@ class OllamaPlanner(QObject):
 
             "Split every distinct desktop operation into its own action, "
             "preserving order. "
-            "Use open_app only for these supported applications: Microsoft Edge, "
-            "Notepad, Calculator, and WhatsApp. The target must be exactly the app name. "
+            "Use open_app only for these supported applications: "
+            + ", ".join(supported_app_names())
+            + ". The target must be exactly the app name. "
             "Never invent macOS bundle IDs, package IDs, executable names, or paths. "
             "If the user did not clearly name one of these supported apps, do not "
             "create an open_app action. "
