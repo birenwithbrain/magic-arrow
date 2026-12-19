@@ -45,23 +45,24 @@ def main():
         nonlocal sleeping
         if orb._mode == "idle":
             sleeping = True
+            microphone.set_command_listening(False)
             orb.set_sleeping(True)
             wake_word.set_enabled(True)
 
     def wake_from_sleep():
         nonlocal sleeping
+        sleep_timer.stop()
+        wake_word.set_enabled(False)
+        microphone.set_command_listening(True)
         if sleeping:
             sleeping = False
-            wake_word.set_enabled(False)
             orb.set_sleeping(False)
-            conversation_pill.show_status("Ready when you are")
-            begin_idle_countdown()
+        begin_idle_countdown()
 
     def on_wake_word(keyword: str):
-        if sleeping:
-            microphone.suppress_until_silence()
-            wake_from_sleep()
-            print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
+        microphone.suppress_until_silence()
+        wake_from_sleep()
+        print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
 
     sleep_timer.timeout.connect(enter_sleep)
     wake_word.wake_detected.connect(on_wake_word)
@@ -136,6 +137,7 @@ def main():
     planner.start()
     microphone.start()
     wake_word.start()
+    wake_word.set_enabled(True)
 
     app.aboutToQuit.connect(microphone.stop)
     app.aboutToQuit.connect(wake_word.stop)
