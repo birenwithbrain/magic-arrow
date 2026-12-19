@@ -181,7 +181,47 @@ class OllamaPlanner(QObject):
         # Never guess a destination or turn an unknown "open X" into a search.
         return ("__unknown__", name)
 
+    @staticmethod
+    def _simple_open_app_target(text: str) -> str | None:
+        """Resolve common app-name transcription variants in explicit open commands."""
+        cleaned = text.strip().casefold().strip(" .!?")
+        match = re.match(
+            r"^(?:please\\s+)?(?:open|launch|start)\\s+(.+)$",
+            cleaned,
+        )
+        if not match:
+            return None
+
+        spoken_name = re.sub(r"\\s+(?:app|application)$", "", match.group(1))
+        spoken_name = spoken_name.strip(" .!?")
+
+        aliases = {
+            "notepad": "Notepad",
+            "note pad": "Notepad",
+            "north bear": "Notepad",
+            "calculator": "Calculator",
+            "calc": "Calculator",
+            "edge": "Microsoft Edge",
+            "microsoft edge": "Microsoft Edge",
+        }
+        return aliases.get(spoken_name)
+
     def _request_plan(self, text: str) -> dict:
+        app_target = self._simple_open_app_target(text)
+        if app_target is not None:
+            plan = {
+                "intent": "desktop_action",
+                "response": f"Opening {app_target}.",
+                "actions": [{
+                    "type": "open_app",
+                    "target": app_target,
+                    "query": text,
+                    "requires_confirmation": False,
+                }],
+            }
+            self._remember_plan(text, plan)
+            return plan
+
         simple_open = self._simple_open_target(text)
         if simple_open is not None:
             name, destination = simple_open
