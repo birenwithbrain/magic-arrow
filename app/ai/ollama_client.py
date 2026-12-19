@@ -186,13 +186,13 @@ class OllamaPlanner(QObject):
         """Resolve common app-name transcription variants in explicit open commands."""
         cleaned = text.strip().casefold().strip(" .!?")
         match = re.match(
-            r"^(?:please\\s+)?(?:open|launch|start)\\s+(.+)$",
+            r"^(?:please\s+)?(?:open|launch|start)\s+(.+)$",
             cleaned,
         )
         if not match:
             return None
 
-        spoken_name = re.sub(r"\\s+(?:app|application)$", "", match.group(1))
+        spoken_name = re.sub(r"\s+(?:app|application)$", "", match.group(1))
         spoken_name = spoken_name.strip(" .!?")
 
         aliases = {
