@@ -99,14 +99,15 @@ class WakeWordDetector(QObject):
                 num_threads=1,
                 sample_rate=16_000,
                 provider="cpu",
-                keywords_score=1.5,
-                keywords_threshold=0.30,
+                keywords_score=1.0,
+                keywords_threshold=0.25,
             )
             self._stream = self._spotter.create_stream()
         except Exception as exc:
             self.error_occurred.emit(f"Could not initialize wake-word detection: {exc}")
             return
 
+        self.error_occurred.emit("Arrow wake-word detector ready (CPU, 1 thread).")
         was_enabled = False
         while not self._stop_event.is_set():
             if not self._enabled.is_set():
@@ -129,10 +130,10 @@ class WakeWordDetector(QObject):
                 result = self._spotter.get_result(self._stream)
                 if result:
                     self._spotter.reset_stream(self._stream)
-                    if "magic" in result.casefold():
+                    if "arrow" in result.casefold():
                         self._enabled.clear()
                         self._clear_queue()
-                        self.wake_detected.emit("MAGIC")
+                        self.wake_detected.emit("ARROW")
             except Exception as exc:
                 self.error_occurred.emit(f"Wake-word detection error: {exc}")
                 self._enabled.clear()
