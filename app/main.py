@@ -66,6 +66,7 @@ def main():
 
     sleep_timer.timeout.connect(enter_sleep)
     wake_word.wake_detected.connect(on_wake_word)
+    wake_word.ready.connect(lambda: print("[Magic Arrow] Arrow wake-word detector ready (CPU, 1 thread).", flush=True))
     wake_word.error_occurred.connect(lambda message: print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True))
     microphone.audio_frame.connect(wake_word.submit_audio, Qt.ConnectionType.DirectConnection)
     orb.wake_requested.connect(wake_from_sleep)
