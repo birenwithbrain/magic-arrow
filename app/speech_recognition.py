@@ -11,6 +11,7 @@ class SpeechRecognizer(QObject):
     """Offline Whisper transcription on a dedicated worker thread."""
 
     transcription_ready = Signal(str)
+    recognition_rejected = Signal(str)
     error_occurred = Signal(str)
 
     # Reject tiny/quiet captures before asking Whisper to decode them.
@@ -70,11 +71,13 @@ class SpeechRecognizer(QObject):
                 )
 
                 if duration < self._MIN_DURATION_SECONDS or rms < self._MIN_RMS:
+                    reason = "No reliable speech detected. Try speaking a little closer to the microphone."
                     print(
                         "[Magic Arrow] Ignoring recording: too short or too quiet "
                         "to be reliable speech.",
                         flush=True,
                     )
+                    self.recognition_rejected.emit(reason)
                     continue
 
                 if model is None:
@@ -131,11 +134,14 @@ class SpeechRecognizer(QObject):
                     print(f"[Magic Arrow] You: {text}", flush=True)
                     self.transcription_ready.emit(text)
                 else:
+                    reason = "I couldn't catch that. Please try again."
                     print(
                         "[Magic Arrow] No reliable speech recognized in that recording.",
                         flush=True,
                     )
+                    self.recognition_rejected.emit(reason)
             except Exception as exc:
                 message = f"Whisper transcription failed: {exc}"
                 print(f"[Magic Arrow] {message}", flush=True)
                 self.error_occurred.emit(message)
+                self.recognition_rejected.emit("Speech recognition failed. Please try again.")
