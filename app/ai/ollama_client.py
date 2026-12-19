@@ -3,12 +3,40 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import threading
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, Signal
+
+
+WEBSITE_HOMEpages = {
+    "youtube": "https://www.youtube.com/",
+    "google": "https://www.google.com/",
+    "github": "https://github.com/",
+    "gmail": "https://mail.google.com/",
+    "chatgpt": "https://chatgpt.com/",
+    "openai": "https://openai.com/",
+    "linkedin": "https://www.linkedin.com/",
+    "instagram": "https://www.instagram.com/",
+    "facebook": "https://www.facebook.com/",
+    "reddit": "https://www.reddit.com/",
+    "stackoverflow": "https://stackoverflow.com/",
+    "stack overflow": "https://stackoverflow.com/",
+    "amazon": "https://www.amazon.com/",
+    "flipkart": "https://www.flipkart.com/",
+    "claude": "https://claude.ai/",
+    "gemini": "https://gemini.google.com/",
+    "aws": "https://aws.amazon.com/",
+    "aws console": "https://console.aws.amazon.com/",
+    "microsoft": "https://www.microsoft.com/",
+    "outlook": "https://outlook.live.com/",
+    "wikipedia": "https://www.wikipedia.org/",
+    "netflix": "https://www.netflix.com/",
+    "spotify": "https://open.spotify.com/",
+}
 
 
 PLAN_SCHEMA = {
@@ -110,7 +138,64 @@ class OllamaPlanner(QObject):
             self._queue.put(None)
             self._thread.join(timeout=3.0)
 
+    def _remember_plan(self, text: str, plan: dict) -> None:
+        """Store one successful user/assistant exchange in the rolling window."""
+        self._conversation_history.extend([
+            {"role": "user", "content": text},
+            {
+                "role": "assistant",
+                "content": json.dumps(plan, ensure_ascii=False),
+            },
+        ])
+        self._conversation_history = (
+            self._conversation_history[-self._max_history_messages:]
+        )
+
+    @staticmethod
+    def _simple_open_target(text: str) -> tuple[str, str] | None:
+        """Resolve exact, well-known website names without asking the LLM."""
+        cleaned = text.strip().casefold()
+        cleaned = re.sub(r"^(please\\s+)?(open|launch|visit|go to)\\s+", "", cleaned)
+        cleaned = re.sub(r"\\s+(website|web site|site)$", "", cleaned)
+        cleaned = cleaned.strip(" .!?")
+        if not cleaned:
+            return None
+
+        url = WEBSITE_HOMEpages.get(cleaned)
+        if url:
+            return cleaned, url
+
+        # A plain "open X" request for an unknown name must not become
+        # an invented Google Images search or a hallucinated destination.
+        return ("__unknown__", cleaned)
+
     def _request_plan(self, text: str) -> dict:
+        simple_open = self._simple_open_target(text)
+        if simple_open is not None:
+            name, destination = simple_open
+            if name == "__unknown__":
+                plan = {
+                    "intent": "conversation",
+                    "response": (
+                        f"I don't recognize '{destination}' as a supported "
+                        "website or app. Which website did you mean?"
+                    ),
+                    "actions": [],
+                }
+            else:
+                plan = {
+                    "intent": "desktop_action",
+                    "response": f"Opening {name.title()} in your default browser.",
+                    "actions": [{
+                        "type": "open_url",
+                        "target": destination,
+                        "query": "",
+                        "requires_confirmation": False,
+                    }],
+                }
+            self._remember_plan(text, plan)
+            return plan
+
         system_prompt = (
             "You are Magic Arrow, a helpful local desktop voice assistant. "
 
@@ -271,22 +356,7 @@ class OllamaPlanner(QObject):
 
         self._validate_plan(plan)
 
-        # Save this successful exchange in short-term memory.
-        self._conversation_history.extend([
-            {
-                "role": "user",
-                "content": text,
-            },
-            {
-                "role": "assistant",
-                "content": json.dumps(plan, ensure_ascii=False),
-            },
-        ])
-
-        # Keep only the latest 6 exchanges.
-        self._conversation_history = (
-            self._conversation_history[-self._max_history_messages:]
-        )
+        self._remember_plan(text, plan)
 
         return plan
 
