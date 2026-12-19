@@ -5,8 +5,8 @@ from app.automation.screen import ScreenInspector
 
 
 class ScreenInspectorTests(unittest.TestCase):
-    @patch("app.automation.screen.ScreenInspector._desktop_type")
-    def test_list_windows_ignores_invisible_and_empty_titles(self, desktop_type):
+    def test_list_windows_ignores_invisible_and_empty_titles(self):
+        desktop_type = MagicMock()
         visible = MagicMock()
         visible.is_visible.return_value = True
         visible.window_text.return_value = "WhatsApp"
@@ -16,11 +16,11 @@ class ScreenInspectorTests(unittest.TestCase):
         invisible.is_visible.return_value = False
         desktop_type.return_value.windows.return_value = [visible, invisible]
 
-        inspector = ScreenInspector()
+        inspector = ScreenInspector(desktop_factory=desktop_type)
         self.assertEqual(inspector.list_windows()[0]["title"], "WhatsApp")
 
-    @patch("app.automation.screen.ScreenInspector._desktop_type")
-    def test_find_element_rejects_ambiguous_matches(self, desktop_type):
+    def test_find_element_rejects_ambiguous_matches(self):
+        desktop_type = MagicMock()
         window = MagicMock()
         window.is_visible.return_value = True
         window.window_text.return_value = "WhatsApp"
