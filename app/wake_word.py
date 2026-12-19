@@ -107,11 +107,16 @@ class WakeWordDetector(QObject):
             self.error_occurred.emit(f"Could not initialize wake-word detection: {exc}")
             return
 
+        was_enabled = False
         while not self._stop_event.is_set():
             if not self._enabled.is_set():
+                was_enabled = False
                 self._clear_queue()
                 self._stop_event.wait(0.05)
                 continue
+            if not was_enabled:
+                self._spotter.reset_stream(self._stream)
+                was_enabled = True
             try:
                 samples = self._audio_queue.get(timeout=0.1)
             except queue.Empty:
