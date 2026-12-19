@@ -193,7 +193,9 @@ class OllamaPlanner(QObject):
             "messages": messages,
             "options": {
                 "temperature": 0.2,
-                "num_predict": 220,
+                # Structured plans can need extra tokens when the model emits
+                # hidden reasoning artifacts. Keep a bounded but safer budget.
+                "num_predict": 512,
             },
         }
 
@@ -226,8 +228,10 @@ class OllamaPlanner(QObject):
         content = message.get("content", "")
 
         if result.get("done_reason") == "length":
+            generated = result.get("eval_count", "unknown")
             raise RuntimeError(
-                "Qwen reached its output limit before completing the plan. "
+                "Qwen reached the 512-token output limit before completing "
+                f"the plan (generated tokens: {generated}). "
                 "No action was executed; please try again."
             )
 
