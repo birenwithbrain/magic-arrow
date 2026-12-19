@@ -163,13 +163,13 @@ class OllamaPlanner(QObject):
             return cleaned, WEBSITE_HOMEpages[cleaned]
 
         match = re.match(
-            r"^(?:please\\s+)?(?:open|launch|visit|go to)\\s+(.+)$",
+            r"^(?:please\s+)?(?:open|launch|visit|go to)\s+(.+)$",
             cleaned,
         )
         if not match:
             return None
 
-        name = re.sub(r"\\s+(?:website|web site|site)$", "", match.group(1))
+        name = re.sub(r"\s+(?:website|web site|site)$", "", match.group(1))
         name = name.strip(" .!?")
         if not name:
             return None
