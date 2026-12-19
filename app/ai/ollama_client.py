@@ -234,7 +234,7 @@ class OllamaPlanner(QObject):
         )
         if down:
             repeats = command.count("scroll down") + command.count("roll down")
-            notches = int(down.group(1) or 3)
+            notches = int(down.group(1) or 6)
             amount = -min(10, max(1, notches * max(1, repeats)))
             return {
                 "intent": "desktop_action",
@@ -250,7 +250,7 @@ class OllamaPlanner(QObject):
         )
         if up:
             repeats = command.count("scroll up") + command.count("roll up")
-            notches = int(up.group(1) or 3)
+            notches = int(up.group(1) or 6)
             amount = min(10, max(1, notches * max(1, repeats)))
             return {
                 "intent": "desktop_action",
