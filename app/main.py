@@ -1,4 +1,4 @@
-import json
+
 import sys
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from app.ai.ollama_client import OllamaPlanner
 from app.microphone import MicrophoneInput
 from app.speech_recognition import SpeechRecognizer
 from ui.orb import MagicArrowOrb
+from ui.conversation_pill import ConversationPill
 
 
 def main():
@@ -24,51 +25,66 @@ def main():
     microphone = MicrophoneInput(parent=orb)
     recognizer = SpeechRecognizer(model_size="small", parent=orb)
     planner = OllamaPlanner(model="qwen3:1.7b", parent=orb)
+    conversation_pill = ConversationPill(orb)
 
     microphone.level_changed.connect(orb.set_voice_level)
 
     def on_voice_activity(active: bool):
-        # The mic stays armed in the background. Listening remains visible
-        # until VAD detects the end of the utterance.
         orb.set_mode("listening" if active else "idle")
+        if active:
+            conversation_pill.show_status("Listening...")
+        else:
+            conversation_pill.show_status("Processing your voice...")
+
+    def on_transcription(text: str):
+        conversation_pill.show_message("You", text)
+
+    def on_plan_started():
+        orb.set_mode("thinking")
+        conversation_pill.show_status("Thinking...")
+
+    def on_plan_ready(plan: dict):
+        response = str(plan.get("response", "")).strip()
+        if response:
+            print(f"[Magic Arrow] Response: {response}", flush=True)
+            conversation_pill.show_message("Magic Arrow", response)
+        orb.set_mode("completed")
+
+    def on_planner_error(message: str):
+        print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True)
+        conversation_pill.show_message("Magic Arrow", message)
+        orb.set_mode("completed")
 
     def on_microphone_error(message: str):
         print(message, file=sys.stderr)
         QMessageBox.warning(orb, "Magic Arrow microphone", message)
 
-    def on_plan_started():
-        orb.set_mode("thinking")
-
-    def on_plan_ready(plan: dict):
-        # Planning is separate from execution. No Windows actions run here.
-        print(f"[Magic Arrow] Response: {plan['response']}", flush=True)
-        orb.set_mode("completed")
-
-    def on_planner_error(message: str):
-        print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True)
-        orb.set_mode("completed")
-
     microphone.voice_activity_changed.connect(on_voice_activity)
     microphone.speech_ready.connect(recognizer.submit_audio)
-    microphone.error_occurred.connect(on_microphone_error)
+    recognizer.transcription_ready.connect(on_transcription)
     recognizer.transcription_ready.connect(planner.submit_text)
+
     planner.request_started.connect(on_plan_started)
     planner.plan_ready.connect(on_plan_ready)
     planner.error_occurred.connect(on_planner_error)
 
-    # Keep explicit references for the lifetime of the application.
+    microphone.error_occurred.connect(on_microphone_error)
+
     app.magic_arrow_orb = orb
     app.magic_arrow_microphone = microphone
     app.magic_arrow_recognizer = recognizer
     app.magic_arrow_planner = planner
+    app.magic_arrow_conversation_pill = conversation_pill
 
     orb.show()
     recognizer.start()
     planner.start()
     microphone.start()
+
     app.aboutToQuit.connect(microphone.stop)
     app.aboutToQuit.connect(recognizer.stop)
     app.aboutToQuit.connect(planner.stop)
+
     return app.exec()
 
 
