@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 from app.ai.ollama_client import OllamaPlanner
 from app.microphone import MicrophoneInput
 from app.speech_recognition import SpeechRecognizer
+from app.wake_word import WakeWordDetector
 from ui.orb import MagicArrowOrb
 from ui.conversation_pill import ConversationPill
 
@@ -27,6 +28,7 @@ def main():
 
     orb = MagicArrowOrb(ROOT / "assets" / "magic-arrow-cursor.svg")
     microphone = MicrophoneInput(parent=orb)
+    wake_word = WakeWordDetector(ROOT / "models" / "wake-word" / "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01", parent=orb)
     recognizer = SpeechRecognizer(model_size="small", parent=orb)
     planner = OllamaPlanner(model="qwen3:1.7b", parent=orb)
     conversation_pill = ConversationPill(orb)
@@ -44,16 +46,27 @@ def main():
         if orb._mode == "idle":
             sleeping = True
             orb.set_sleeping(True)
+            wake_word.set_enabled(True)
 
     def wake_from_sleep():
         nonlocal sleeping
         if sleeping:
             sleeping = False
+            wake_word.set_enabled(False)
             orb.set_sleeping(False)
             conversation_pill.show_status("Ready when you are")
             begin_idle_countdown()
 
+    def on_wake_word(keyword: str):
+        if sleeping:
+            microphone.suppress_until_silence()
+            wake_from_sleep()
+            print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
+
     sleep_timer.timeout.connect(enter_sleep)
+    wake_word.wake_detected.connect(on_wake_word)
+    wake_word.error_occurred.connect(lambda message: print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True))
+    microphone.audio_frame.connect(wake_word.submit_audio, Qt.ConnectionType.DirectConnection)
     orb.wake_requested.connect(wake_from_sleep)
     microphone.level_changed.connect(orb.set_voice_level)
 
@@ -112,6 +125,7 @@ def main():
 
     app.magic_arrow_orb = orb
     app.magic_arrow_microphone = microphone
+    app.magic_arrow_wake_word = wake_word
     app.magic_arrow_recognizer = recognizer
     app.magic_arrow_planner = planner
     app.magic_arrow_conversation_pill = conversation_pill
@@ -121,8 +135,10 @@ def main():
     recognizer.start()
     planner.start()
     microphone.start()
+    wake_word.start()
 
     app.aboutToQuit.connect(microphone.stop)
+    app.aboutToQuit.connect(wake_word.stop)
     app.aboutToQuit.connect(recognizer.stop)
     app.aboutToQuit.connect(planner.stop)
 
