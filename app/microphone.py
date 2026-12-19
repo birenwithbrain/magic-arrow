@@ -14,6 +14,7 @@ class MicrophoneInput(QObject):
     level_changed = Signal(float)
     voice_activity_changed = Signal(bool)
     speech_ready = Signal(object)
+    audio_frame = Signal(object)
     error_occurred = Signal(str)
     started = Signal(str)
 
@@ -44,6 +45,8 @@ class MicrophoneInput(QObject):
         self._pre_roll: deque[np.ndarray] = deque(maxlen=self._PRE_ROLL_BLOCKS)
         self._utterance_blocks: list[np.ndarray] = []
         self._closed = False
+        self._ignore_until_silence = False
+        self._ignore_silence_blocks = 0
 
     def start(self) -> bool:
         """Start background microphone capture. Returns False on failure."""
@@ -100,6 +103,17 @@ class MicrophoneInput(QObject):
         self.level_changed.emit(0.0)
         self.voice_activity_changed.emit(False)
 
+    def suppress_until_silence(self):
+        """Discard the wake-word utterance until a short silence is detected."""
+        with self._lock:
+            self._ignore_until_silence = True
+            self._ignore_silence_blocks = 0
+            self._voice_active = False
+            self._attack_blocks = 0
+            self._release_blocks = 0
+            self._pre_roll.clear()
+            self._utterance_blocks.clear()
+
     def _on_audio(self, indata, frames, timing, status):
         if self._closed:
             return
@@ -115,54 +129,69 @@ class MicrophoneInput(QObject):
         with self._lock:
             threshold = max(self._MIN_THRESHOLD, self._noise_floor * self._NOISE_MULTIPLIER)
 
-            if not self._voice_active and rms < threshold * 1.8:
-                self._noise_floor = (self._noise_floor * 0.992) + (rms * 0.008)
-
-            threshold = max(self._MIN_THRESHOLD, self._noise_floor * self._NOISE_MULTIPLIER)
-            was_active = self._voice_active
-
-            if rms >= threshold:
-                self._attack_blocks += 1
-                self._release_blocks = 0
-                if not self._voice_active and self._attack_blocks >= 2:
-                    self._voice_active = True
-            else:
-                self._attack_blocks = 0
-                if self._voice_active:
-                    self._release_blocks += 1
-                    if self._release_blocks >= self._RELEASE_BLOCKS:
-                        self._voice_active = False
-                        self._release_blocks = 0
+            if self._ignore_until_silence:
+                if rms < threshold:
+                    self._ignore_silence_blocks += 1
                 else:
-                    self._release_blocks = 0
-
-            activity_changed = was_active != self._voice_active
-
-            # Preserve a little audio before VAD triggers so word beginnings aren't clipped.
-            if not was_active and self._voice_active:
-                self._utterance_blocks = list(self._pre_roll)
-                self._utterance_blocks.append(samples)
-            elif was_active:
-                self._utterance_blocks.append(samples)
-
-            if self._voice_active:
-                self._pre_roll.clear()
+                    self._ignore_silence_blocks = 0
+                if self._ignore_silence_blocks >= self._RELEASE_BLOCKS:
+                    self._ignore_until_silence = False
+                    self._ignore_silence_blocks = 0
+                    self._pre_roll.clear()
+                self._smoothed_level *= 0.7
+                level = self._smoothed_level
+                voice_active = False
+                activity_changed = False
             else:
-                self._pre_roll.append(samples)
-
-            if was_active and not self._voice_active and self._utterance_blocks:
-                completed_audio = np.concatenate(self._utterance_blocks).astype(np.float32, copy=False)
-                self._utterance_blocks.clear()
-
-            raw_level = min(1.0, max(0.0, (rms - threshold * 0.35) / 0.055))
-            if peak > 0.98:
-                raw_level = min(raw_level, 0.85)
-
-            smoothing = 0.62 if raw_level > self._smoothed_level else 0.16
-            self._smoothed_level += (raw_level - self._smoothed_level) * smoothing
-            level = self._smoothed_level
-            voice_active = self._voice_active
-
+                if not self._voice_active and rms < threshold * 1.8:
+                    self._noise_floor = (self._noise_floor * 0.992) + (rms * 0.008)
+    
+                threshold = max(self._MIN_THRESHOLD, self._noise_floor * self._NOISE_MULTIPLIER)
+                was_active = self._voice_active
+    
+                if rms >= threshold:
+                    self._attack_blocks += 1
+                    self._release_blocks = 0
+                    if not self._voice_active and self._attack_blocks >= 2:
+                        self._voice_active = True
+                else:
+                    self._attack_blocks = 0
+                    if self._voice_active:
+                        self._release_blocks += 1
+                        if self._release_blocks >= self._RELEASE_BLOCKS:
+                            self._voice_active = False
+                            self._release_blocks = 0
+                    else:
+                        self._release_blocks = 0
+    
+                activity_changed = was_active != self._voice_active
+    
+                # Preserve a little audio before VAD triggers so word beginnings aren't clipped.
+                if not was_active and self._voice_active:
+                    self._utterance_blocks = list(self._pre_roll)
+                    self._utterance_blocks.append(samples)
+                elif was_active:
+                    self._utterance_blocks.append(samples)
+    
+                if self._voice_active:
+                    self._pre_roll.clear()
+                else:
+                    self._pre_roll.append(samples)
+    
+                if was_active and not self._voice_active and self._utterance_blocks:
+                    completed_audio = np.concatenate(self._utterance_blocks).astype(np.float32, copy=False)
+                    self._utterance_blocks.clear()
+    
+                raw_level = min(1.0, max(0.0, (rms - threshold * 0.35) / 0.055))
+                if peak > 0.98:
+                    raw_level = min(raw_level, 0.85)
+    
+                smoothing = 0.62 if raw_level > self._smoothed_level else 0.16
+                self._smoothed_level += (raw_level - self._smoothed_level) * smoothing
+                level = self._smoothed_level
+                voice_active = self._voice_active
+    
+        self.audio_frame.emit(samples)
         self.level_changed.emit(float(level))
         if activity_changed:
             self.voice_activity_changed.emit(voice_active)
