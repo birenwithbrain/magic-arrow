@@ -203,6 +203,10 @@ class OllamaPlanner(QObject):
             "calc": "Calculator",
             "edge": "Microsoft Edge",
             "microsoft edge": "Microsoft Edge",
+            "whatsapp": "WhatsApp",
+            "whats app": "WhatsApp",
+            "what sapp": "WhatsApp",
+            "what is app": "WhatsApp",
         }
         return aliases.get(spoken_name)
 
@@ -279,7 +283,7 @@ class OllamaPlanner(QObject):
             "Split every distinct desktop operation into its own action, "
             "preserving order. "
             "Use open_app only for these supported applications: Microsoft Edge, "
-            "Notepad, and Calculator. The target must be exactly the app name. "
+            "Notepad, Calculator, and WhatsApp. The target must be exactly the app name. "
             "Never invent macOS bundle IDs, package IDs, executable names, or paths. "
             "If the user did not clearly name one of these supported apps, do not "
             "create an open_app action. "
