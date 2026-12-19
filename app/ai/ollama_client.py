@@ -141,7 +141,11 @@ class OllamaPlanner(QObject):
 
             "Split every distinct desktop operation into its own action, "
             "preserving order. "
-            "Use open_app only for applications the user explicitly names. "
+            "Use open_app only for these supported applications: Microsoft Edge, "
+            "Notepad, and Calculator. The target must be exactly the app name. "
+            "Never invent macOS bundle IDs, package IDs, executable names, or paths. "
+            "If the user did not clearly name one of these supported apps, do not "
+            "create an open_app action. "
             "Use open_url for browser navigation and put the complete "
             "URL in target. "
             "When the user mentions a recognizable website by name, "
@@ -192,10 +196,11 @@ class OllamaPlanner(QObject):
             "think": False,
             "messages": messages,
             "options": {
-                "temperature": 0.2,
-                # Structured plans can need extra tokens when the model emits
-                # hidden reasoning artifacts. Keep a bounded but safer budget.
-                "num_predict": 512,
+                "temperature": 0.1,
+                # Discourage repetitive loops while keeping enough room for JSON.
+                "repeat_penalty": 1.15,
+                "repeat_last_n": 128,
+                "num_predict": 320,
             },
         }
 
@@ -230,7 +235,7 @@ class OllamaPlanner(QObject):
         if result.get("done_reason") == "length":
             generated = result.get("eval_count", "unknown")
             raise RuntimeError(
-                "Qwen reached the 512-token output limit before completing "
+                "Qwen reached the 320-token output limit before completing "
                 f"the plan (generated tokens: {generated}). "
                 "No action was executed; please try again."
             )
