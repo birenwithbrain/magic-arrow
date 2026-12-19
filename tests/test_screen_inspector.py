@@ -35,7 +35,7 @@ class ScreenInspectorTests(unittest.TestCase):
         window.descendants.return_value = [first, second]
         desktop_type.return_value.windows.return_value = [window]
 
-        inspector = ScreenInspector()
+        inspector = ScreenInspector(desktop_factory=desktop_type)
         with self.assertRaisesRegex(ValueError, "multiple elements"):
             inspector.find_element("Search", "WhatsApp")
 
