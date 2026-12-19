@@ -219,7 +219,53 @@ class OllamaPlanner(QObject):
 
         return resolve_app_name(spoken_name)
 
+    @staticmethod
+    def _simple_desktop_command(text: str) -> dict | None:
+        """Resolve unambiguous short desktop commands before website inference."""
+        cleaned = text.strip().casefold().strip(" .!?")
+        # Whisper may prepend a short false-positive fragment. Only accept a
+        # clear final imperative clause, never infer a target from that fragment.
+        clauses = re.split(r"[.!?]+", cleaned)
+        command = clauses[-1].strip() if clauses else cleaned
+
+        if re.fullmatch(r"scroll\s+down", command):
+            return {
+                "intent": "desktop_action",
+                "response": "Scrolling down.",
+                "actions": [{
+                    "type": "scroll", "target": "", "query": "",
+                    "requires_confirmation": False, "amount": -3,
+                }],
+            }
+        if re.fullmatch(r"scroll\s+up", command):
+            return {
+                "intent": "desktop_action",
+                "response": "Scrolling up.",
+                "actions": [{
+                    "type": "scroll", "target": "", "query": "",
+                    "requires_confirmation": False, "amount": 3,
+                }],
+            }
+        if re.fullmatch(r"(?:please\s+)?click", command):
+            return {
+                "intent": "conversation",
+                "response": "What would you like me to click? You can name a button or UI element.",
+                "actions": [],
+            }
+        if re.fullmatch(r"(?:please\s+)?type(?:\s+text)?", command):
+            return {
+                "intent": "conversation",
+                "response": "What text should I type, and where should I enter it?",
+                "actions": [],
+            }
+        return None
+
     def _request_plan(self, text: str) -> dict:
+        desktop_command = self._simple_desktop_command(text)
+        if desktop_command is not None:
+            self._remember_plan(text, desktop_command)
+            return desktop_command
+
         app_target = self._simple_open_app_target(text)
         if app_target is not None:
             plan = {
