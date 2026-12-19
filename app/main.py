@@ -50,6 +50,14 @@ def main():
         conversation_pill.show_message("You", text)
         conversation_pill.raise_()
 
+    def on_recognition_rejected(reason: str):
+        # Whisper can reject a completed recording without producing a
+        # transcription. Close the listening pill instead of leaving it stuck.
+        print(f"[Magic Arrow] {reason}", flush=True)
+        conversation_pill.dismiss()
+        if not sleeping:
+            orb.set_mode("idle")
+
     def on_plan_started():
         orb.set_mode("thinking")
 
@@ -83,6 +91,7 @@ def main():
 
     recognizer.transcription_ready.connect(on_transcription)
     recognizer.transcription_ready.connect(planner.submit_text)
+    recognizer.recognition_rejected.connect(on_recognition_rejected)
 
     planner.request_started.connect(on_plan_started)
     planner.plan_ready.connect(on_plan_ready)
