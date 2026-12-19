@@ -117,6 +117,7 @@ def main():
     app.magic_arrow_conversation_pill = conversation_pill
 
     orb.show()
+    begin_idle_countdown()
     recognizer.start()
     planner.start()
     microphone.start()
