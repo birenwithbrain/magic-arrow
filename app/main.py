@@ -54,7 +54,6 @@ def main():
             sleeping = False
             wake_word.set_enabled(False)
             orb.set_sleeping(False)
-            conversation_pill.show_status("Ready when you are")
             begin_idle_countdown()
 
     def on_wake_word(keyword: str):
