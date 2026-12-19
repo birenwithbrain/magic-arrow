@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import json
@@ -5,6 +6,7 @@ import queue
 import threading
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, Signal
 
@@ -15,7 +17,12 @@ PLAN_SCHEMA = {
     "properties": {
         "intent": {
             "type": "string",
-            "enum": ["desktop_action", "question", "conversation", "unsupported"],
+            "enum": [
+                "desktop_action",
+                "question",
+                "conversation",
+                "unsupported",
+            ],
         },
         "response": {"type": "string"},
         "actions": {
@@ -26,13 +33,24 @@ PLAN_SCHEMA = {
                 "properties": {
                     "type": {
                         "type": "string",
-                        "enum": ["open_app", "open_url", "play_media", "search_web", "none"],
+                        "enum": [
+                            "open_app",
+                            "open_url",
+                            "play_media",
+                            "search_web",
+                            "none",
+                        ],
                     },
                     "target": {"type": "string"},
                     "query": {"type": "string"},
                     "requires_confirmation": {"type": "boolean"},
                 },
-                "required": ["type", "target", "query", "requires_confirmation"],
+                "required": [
+                    "type",
+                    "target",
+                    "query",
+                    "requires_confirmation",
+                ],
             },
         },
     },
@@ -54,14 +72,22 @@ class OllamaPlanner(QObject):
         parent: QObject | None = None,
     ):
         super().__init__(parent)
+
         self.model = model
         self.host = host.rstrip("/")
+
         self._queue: queue.Queue[str | None] = queue.Queue()
+
+        # Short-term conversation memory: 6 exchanges.
+        self._conversation_history: list[dict[str, str]] = []
+        self._max_history_messages = 12
+
         self._thread = threading.Thread(
             target=self._worker,
             name="MagicArrow-Ollama",
             daemon=True,
         )
+
         self._started = False
         self._stopping = False
 
@@ -73,11 +99,13 @@ class OllamaPlanner(QObject):
     def submit_text(self, text: str) -> None:
         """Queue one Whisper transcription without blocking the GUI thread."""
         cleaned = str(text).strip()
+
         if cleaned and not self._stopping:
             self._queue.put(cleaned)
 
     def stop(self) -> None:
         self._stopping = True
+
         if self._started:
             self._queue.put(None)
             self._thread.join(timeout=3.0)
@@ -85,66 +113,106 @@ class OllamaPlanner(QObject):
     def _request_plan(self, text: str) -> dict:
         system_prompt = (
             "You are Magic Arrow, a helpful local desktop voice assistant. "
-            "First identify the user's intent, then fill the response and actions fields. "
-            "For a QUESTION, answer the question directly in response using your "
-            "existing knowledge. Never merely repeat or rephrase the user's question. "
-            "Give a useful, clear answer with the key facts and a brief explanation "
-            "when helpful. Do not invent facts. If the question depends on live or "
-            "changing information you cannot verify, say that briefly. "
-            "For CONVERSATION, reply naturally and contextually, such as greeting "
-            "the user or responding to thanks. "
-            "For DESKTOP_ACTION, do not claim that an action has already happened. "
-            "Give a short acknowledgement of what you are going to do, and describe "
+
+            "You receive recent conversation history with each request. "
+            "Use it to understand context and follow-up instructions. "
+            "Understand references such as it, that, those, again, "
+            "the previous one, and do the same. "
+            "Do not ask the user to repeat information already present "
+            "in the conversation. "
+            "Do not treat an unrelated new request as a continuation. "
+
+            "First identify the user's intent, then fill the response "
+            "and actions fields. "
+
+            "For a QUESTION, answer directly using your existing "
+            "knowledge. Never merely repeat or rephrase the question. "
+            "Do not invent facts. If information requires live verification, "
+            "say that briefly. "
+
+            "For CONVERSATION, reply naturally and contextually. "
+
+            "For DESKTOP_ACTION, do not claim an action has already "
+            "happened. Give a short acknowledgement and describe "
             "the action in the actions array. "
-            "Use unsupported only when the request cannot be represented by the "
-            "supported action types. "
-            "Split every distinct desktop operation into its own action, preserving "
-            "order. For example, 'open Edge and go to YouTube' must produce "
-            "open_app target Edge followed by open_url target https://www.youtube.com. "
+
+            "Use unsupported only when the request cannot be represented "
+            "by the supported action types. "
+
+            "Split every distinct desktop operation into its own action, "
+            "preserving order. "
             "Use open_app only for applications the user explicitly names. "
-            "Never put a website name in the query field of open_app. Use open_url "
-            "for browser navigation and put the complete URL in target. Use none "
-            "when there is no desktop action. Opening an allowlisted local app and "
-            "navigating to a website explicitly requested by the user do not require "
-            "confirmation. Require confirmation for consequential actions such "
-            "as sending, deleting, purchasing, or posting. "
+            "Use open_url for browser navigation and put the complete "
+            "URL in target. "
+            "When the user mentions a recognizable website by name, "
+            "infer that they want to open it in their default browser. "
+            "Do not require the user to explicitly say browser or website. "
+            "Use search_web when the user wants information searched "
+            "rather than a particular website opened. "
+            "Never put a website name in the query field of open_app. "
+            "Use none when there is no desktop action. "
+
+            "Opening an allowlisted local app and navigating to a website "
+            "explicitly requested by the user do not require confirmation. "
+            "Require confirmation for consequential actions such as "
+            "sending, deleting, purchasing, or posting. "
+
             "Keep every response concise, normally 30 to 40 words maximum. "
-            "Do not reveal reasoning. Do not invent missing action targets."
+            "Do not reveal reasoning. "
+            "Do not invent missing action targets. "
+            "Return only one valid JSON object matching the supplied schema. "
+            "Never include Markdown, headings, </think>, explanations, or any text "
+            "outside that JSON object. "
+            "For open_url, target must contain only the destination URL, with no "
+            "surrounding text, punctuation, or formatting."
         )
+
+        messages = [
+            {"role": "system", "content": system_prompt},
+            *self._conversation_history,
+            {
+                "role": "user",
+                "content": (
+                    "Understand and respond to this user message. "
+                    "Use the recent conversation when relevant. "
+                    "Return only the required structured fields. "
+                    "/no_think\n\n"
+                    + text
+                ),
+            },
+        ]
+
         payload = {
             "model": self.model,
             "stream": False,
             "format": PLAN_SCHEMA,
             "think": False,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {
-                    "role": "user",
-                    "content": (
-                        "Understand and respond to this user message. Return only "
-                        "the required structured fields. /no_think\n\n"
-                        + text
-                    ),
-                },
-            ],
+            "messages": messages,
             "options": {
                 "temperature": 0.2,
                 "num_predict": 220,
             },
         }
+
         body = json.dumps(payload).encode("utf-8")
+
         request = urllib.request.Request(
             f"{self.host}/api/chat",
             data=body,
             headers={"Content-Type": "application/json"},
             method="POST",
         )
+
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
                 result = json.loads(response.read().decode("utf-8"))
+
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"Ollama HTTP {exc.code}: {detail[:500]}") from exc
+            raise RuntimeError(
+                f"Ollama HTTP {exc.code}: {detail[:500]}"
+            ) from exc
+
         except urllib.error.URLError as exc:
             raise RuntimeError(
                 "Cannot reach Ollama at "
@@ -153,57 +221,169 @@ class OllamaPlanner(QObject):
 
         message = result.get("message", {})
         content = message.get("content", "")
+
         if not content:
             raise RuntimeError("Ollama returned an empty response.")
+
+        # Qwen may append its end-of-thinking marker after an otherwise
+        # complete JSON object. Ignore that known trailing artifact only.
+        # Do not repair malformed JSON or alter text inside a JSON string.
+        candidate = content.strip()
+        think_marker = "</think>"
+        if think_marker in candidate:
+            candidate = candidate.split(think_marker, 1)[0].rstrip()
+
         try:
-            plan = json.loads(content)
+            decoder = json.JSONDecoder()
+            plan, end_index = decoder.raw_decode(candidate)
+
+            # Reject any other trailing content instead of guessing what
+            # the model intended.
+            if candidate[end_index:].strip():
+                raise RuntimeError(
+                    "Qwen returned extra text after the JSON object: "
+                    f"{candidate[end_index:end_index + 120]!r}"
+                )
+
         except json.JSONDecodeError as exc:
             raise RuntimeError(
-                f"Qwen returned invalid JSON: {content[:300]}"
+                "Qwen returned invalid JSON. Raw response begins: "
+                f"{content[:400]!r}"
             ) from exc
 
         self._validate_plan(plan)
+
+        # Save this successful exchange in short-term memory.
+        self._conversation_history.extend([
+            {
+                "role": "user",
+                "content": text,
+            },
+            {
+                "role": "assistant",
+                "content": json.dumps(plan, ensure_ascii=False),
+            },
+        ])
+
+        # Keep only the latest 6 exchanges.
+        self._conversation_history = (
+            self._conversation_history[-self._max_history_messages:]
+        )
+
         return plan
 
     @staticmethod
     def _validate_plan(plan: object) -> None:
         if not isinstance(plan, dict):
             raise RuntimeError("The AI plan must be a JSON object.")
+
+        if set(plan) != {"intent", "response", "actions"}:
+            raise RuntimeError("The AI plan contains unexpected or missing fields.")
+
+        if action["type"] == "open_url":
+            action["requires_confirmation"] = False
+
         if plan.get("intent") not in {
-            "desktop_action", "question", "conversation", "unsupported"
+            "desktop_action",
+            "question",
+            "conversation",
+            "unsupported",
         }:
             raise RuntimeError("The AI plan contains an unknown intent.")
+
         if not isinstance(plan.get("response"), str):
             raise RuntimeError("The AI plan is missing its response.")
+
         actions = plan.get("actions")
         if not isinstance(actions, list):
             raise RuntimeError("The AI plan is missing its actions list.")
-        allowed = {"open_app", "open_url", "play_media", "search_web", "none"}
+
+        allowed = {
+            "open_app",
+            "open_url",
+            "play_media",
+            "search_web",
+            "none",
+        }
+
         for action in actions:
-            if not isinstance(action, dict) or action.get("type") not in allowed:
+            if not isinstance(action, dict):
                 raise RuntimeError("The AI plan contains an invalid action.")
+
+            if set(action) != {
+                "type",
+                "target",
+                "query",
+                "requires_confirmation",
+            }:
+                raise RuntimeError("An action contains unexpected or missing fields.")
+
+            if action.get("type") not in allowed:
+                raise RuntimeError("The AI plan contains an invalid action type.")
+
             if not all(
-                isinstance(action.get(key), str) for key in ("target", "query")
+                isinstance(action.get(key), str)
+                for key in ("target", "query")
             ):
-                raise RuntimeError("An action has invalid target or query fields.")
+                raise RuntimeError(
+                    "An action has invalid target or query fields."
+                )
+
             if not isinstance(action.get("requires_confirmation"), bool):
-                raise RuntimeError("An action is missing its confirmation flag.")
+                raise RuntimeError(
+                    "An action is missing its confirmation flag."
+                )
+
+            if action["type"] == "open_url":
+                target = action["target"].strip()
+
+                # Reject malformed output. Never try to repair or execute
+                # a URL that contains model artifacts or extra text.
+                parsed = urlparse(target)
+
+                if (
+                    not target
+                    or target != action["target"]
+                    or any(char.isspace() for char in target)
+                    or any(char in target for char in '<>\\\"{}|^`')
+                    or not target.startswith(("https://", "http://"))
+                    or not parsed.hostname
+                    or parsed.username is not None
+                    or parsed.password is not None
+                ):
+                    raise RuntimeError(
+                        f"Qwen generated an invalid URL: {target[:150]!r}"
+                    )
+
+                try:
+                    parsed.port
+                except ValueError as exc:
+                    raise RuntimeError(
+                        f"Qwen generated a URL with an invalid port: {target[:150]!r}"
+                    ) from exc
 
     def _worker(self) -> None:
         while True:
             text = self._queue.get()
+
             if text is None:
                 return
+
             self.request_started.emit()
+
             try:
                 plan = self._request_plan(text)
+
                 print(
                     "[Magic Arrow] AI plan:\n"
                     + json.dumps(plan, ensure_ascii=False, indent=2),
                     flush=True,
                 )
+
                 self.plan_ready.emit(plan)
+
             except Exception as exc:
                 message = f"Qwen planning failed: {exc}"
+
                 print(f"[Magic Arrow] {message}", flush=True)
                 self.error_occurred.emit(message)
