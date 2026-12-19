@@ -24,6 +24,7 @@ class WakeWordDetector(QObject):
         self._thread: threading.Thread | None = None
         self._spotter = None
         self._stream = None
+        self._processed_audio_blocks = 0
 
     def start(self) -> bool:
         if self._thread and self._thread.is_alive():
@@ -125,7 +126,17 @@ class WakeWordDetector(QObject):
                 continue
 
             try:
-                self._stream.accept_waveform(16_000, samples.astype(np.float32, copy=False))
+                audio = samples.astype(np.float32, copy=False)
+                self._processed_audio_blocks += 1
+                if self._processed_audio_blocks % 50 == 1:
+                    rms = float(np.sqrt(np.mean(np.square(audio))))
+                    peak = float(np.max(np.abs(audio)))
+                    print(
+                        f"[Wake Word Debug] Audio received: blocks={self._processed_audio_blocks}, "
+                        f"samples={audio.size}, RMS={rms:.4f}, peak={peak:.4f}",
+                        flush=True,
+                    )
+                self._stream.accept_waveform(16_000, audio)
                 while self._spotter.is_ready(self._stream):
                     self._spotter.decode_stream(self._stream)
                 result = self._spotter.get_result(self._stream)
