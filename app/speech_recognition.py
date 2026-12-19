@@ -6,6 +6,8 @@ import threading
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
+from app.app_registry import speech_vocabulary
+
 
 class SpeechRecognizer(QObject):
     """Offline Whisper transcription on a dedicated worker thread."""
@@ -107,8 +109,9 @@ class SpeechRecognizer(QObject):
                     condition_on_previous_text=False,
                     initial_prompt=(
                         "Magic Arrow. Common desktop commands and names: "
-                        "Notepad, note pad, Calculator, Microsoft Edge, Edge, "
-                        "YouTube, Google, GitHub, Gmail, ChatGPT, WhatsApp, what's app, Windows."
+                        + speech_vocabulary()
+                        + ", Microsoft Edge, Edge, YouTube, Google, GitHub, "
+                        "Gmail, ChatGPT, Windows."
                     ),
                 )
                 accepted_segments = []
