@@ -105,7 +105,11 @@ class SpeechRecognizer(QObject):
                     temperature=0.0,
                     vad_filter=False,
                     condition_on_previous_text=False,
-                    initial_prompt="Magic Arrow.",
+                    initial_prompt=(
+                        "Magic Arrow. Common desktop commands and names: "
+                        "Notepad, note pad, Calculator, Microsoft Edge, Edge, "
+                        "YouTube, Google, GitHub, Gmail, ChatGPT, Windows."
+                    ),
                 )
                 accepted_segments = []
                 for segment in segments:
