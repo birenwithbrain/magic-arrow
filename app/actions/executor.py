@@ -66,7 +66,7 @@ class ActionExecutor:
         if app is None:
             raise ValueError(f"'{target}' is not on the allowed app list.")
 
-        if app == "edge":
+        if app in {"edge", "microsoft edge"}:
             edge = self._find_edge()
             if edge is not None:
                 subprocess.Popen([str(edge)])
