@@ -17,6 +17,8 @@ class ActionExecutor:
         "notepad": "notepad",
         "calculator": "calculator",
         "calc": "calculator",
+        "whatsapp": "whatsapp",
+        "whats app": "whatsapp",
     }
 
     def execute_plan(self, plan: dict) -> list[str]:
@@ -76,6 +78,18 @@ class ActionExecutor:
             else:
                 raise RuntimeError("Microsoft Edge could not be located.")
             return "Opened Microsoft Edge."
+
+        if app == "whatsapp":
+            if os.name != "nt":
+                raise RuntimeError("WhatsApp desktop launching is supported on Windows.")
+            try:
+                os.startfile("whatsapp:")
+            except OSError as exc:
+                raise RuntimeError(
+                    "WhatsApp could not be launched. Install the WhatsApp "
+                    "desktop app from Microsoft Store, or use WhatsApp Web."
+                ) from exc
+            return "Opened WhatsApp."
 
         executable = "notepad.exe" if app == "notepad" else "calc.exe"
         if os.name == "nt":
