@@ -13,6 +13,15 @@ class SpeechRecognizer(QObject):
     transcription_ready = Signal(str)
     error_occurred = Signal(str)
 
+    # Reject tiny/quiet captures before asking Whisper to decode them.
+    _MIN_DURATION_SECONDS = 0.65
+    _MIN_RMS = 0.008
+
+    # Faster-Whisper segment confidence guards against common silence hallucinations.
+    _MAX_NO_SPEECH_PROB = 0.60
+    _MIN_AVG_LOGPROB = -1.0
+    _MAX_COMPRESSION_RATIO = 2.4
+
     def __init__(self, model_size: str = "small", parent: QObject | None = None):
         super().__init__(parent)
         self.model_size = model_size
@@ -60,10 +69,10 @@ class SpeechRecognizer(QObject):
                     flush=True,
                 )
 
-                if duration < 0.45:
+                if duration < self._MIN_DURATION_SECONDS or rms < self._MIN_RMS:
                     print(
-                        "[Magic Arrow] Recording is very short; "
-                        "speak a little longer and try again.",
+                        "[Magic Arrow] Ignoring recording: too short or too quiet "
+                        "to be reliable speech.",
                         flush=True,
                     )
                     continue
@@ -95,12 +104,37 @@ class SpeechRecognizer(QObject):
                     condition_on_previous_text=False,
                     initial_prompt="Magic Arrow.",
                 )
-                text = " ".join(segment.text.strip() for segment in segments).strip()
+                accepted_segments = []
+                for segment in segments:
+                    no_speech_prob = float(getattr(segment, "no_speech_prob", 0.0))
+                    avg_logprob = float(getattr(segment, "avg_logprob", 0.0))
+                    compression_ratio = float(getattr(segment, "compression_ratio", 0.0))
+                    if (
+                        no_speech_prob > self._MAX_NO_SPEECH_PROB
+                        or avg_logprob < self._MIN_AVG_LOGPROB
+                        or compression_ratio > self._MAX_COMPRESSION_RATIO
+                    ):
+                        print(
+                            "[Magic Arrow] Ignoring low-confidence transcription "
+                            f"(no_speech={no_speech_prob:.2f}, "
+                            f"logprob={avg_logprob:.2f}, "
+                            f"compression={compression_ratio:.2f}).",
+                            flush=True,
+                        )
+                        continue
+                    segment_text = segment.text.strip()
+                    if segment_text:
+                        accepted_segments.append(segment_text)
+
+                text = " ".join(accepted_segments).strip()
                 if text:
                     print(f"[Magic Arrow] You: {text}", flush=True)
                     self.transcription_ready.emit(text)
                 else:
-                    print("[Magic Arrow] No speech recognized in that recording.", flush=True)
+                    print(
+                        "[Magic Arrow] No reliable speech recognized in that recording.",
+                        flush=True,
+                    )
             except Exception as exc:
                 message = f"Whisper transcription failed: {exc}"
                 print(f"[Magic Arrow] {message}", flush=True)
