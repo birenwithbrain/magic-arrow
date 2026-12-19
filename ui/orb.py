@@ -94,7 +94,7 @@ class MagicArrowOrb(QWidget):
         if sleeping == self._sleeping:
             return
         self._sleeping = sleeping
-        target_size = 52 if sleeping else 144
+        target_size = 72 if sleeping else 144
         current = self.geometry()
         center = current.center()
         target = QRectF(
@@ -236,13 +236,49 @@ class MagicArrowOrb(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 
         if self._sleeping:
+            # Sleep keeps the orb visible, reducing its actual glass diameter
+            # to the cursor artwork's 39px height. The arrow stays full-size.
+            cx = self.width() / 2
+            cy = self.height() / 2
+            radius = 19.5
+
+            halo_radius = 31.0
+            halo = QRadialGradient(cx, cy, halo_radius)
+            halo.setColorAt(0.0, QColor(0, 195, 255, 0))
+            halo.setColorAt(0.58, QColor(0, 195, 255, 28))
+            halo.setColorAt(0.82, QColor(0, 195, 255, 10))
+            halo.setColorAt(1.0, QColor(0, 195, 255, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(halo)
+            p.drawEllipse(QRectF(cx - halo_radius, cy - halo_radius, halo_radius * 2, halo_radius * 2))
+
+            orb = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
+            body = QRadialGradient(cx - radius * 0.28, cy - radius * 0.34, radius * 1.52)
+            body.setColorAt(0.0, QColor(34, 45, 76, 240))
+            body.setColorAt(0.62, QColor(19, 25, 48, 248))
+            body.setColorAt(1.0, QColor(9, 12, 25, 252))
+            p.setBrush(body)
+            p.setPen(QPen(QColor(188, 205, 241, 55), 0.8))
+            p.drawEllipse(orb)
+
+            self._paint_mist(p, cx, cy, radius)
+
+            shell = QLinearGradient(cx, cy - radius, cx, cy + radius)
+            shell.setColorAt(0.0, QColor(255, 255, 255, 38))
+            shell.setColorAt(0.35, QColor(220, 231, 255, 5))
+            shell.setColorAt(0.72, QColor(9, 13, 28, 30))
+            shell.setColorAt(1.0, QColor(4, 7, 18, 112))
+            p.setBrush(shell)
+            p.setPen(QPen(QColor(223, 232, 255, 55), 1.0))
+            p.drawEllipse(orb.adjusted(0.5, 0.5, -0.5, -0.5))
+
             if self._renderer.isValid() and not self._mouse_control_active:
                 arrow_size = 39
                 self._renderer.render(
                     p,
                     QRectF(
-                        (self.width() - arrow_size) / 2,
-                        (self.height() - arrow_size) / 2,
+                        cx - arrow_size / 2 + 1,
+                        cy - arrow_size / 2 + 1,
                         arrow_size,
                         arrow_size,
                     ),
