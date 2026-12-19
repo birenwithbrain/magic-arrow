@@ -32,16 +32,20 @@ def main():
     def on_voice_activity(active: bool):
         orb.set_mode("listening" if active else "idle")
         if active:
+            orb.set_mode("listening")
             conversation_pill.show_status("Listening...")
         else:
-            conversation_pill.show_status("Processing your voice...")
+            orb.set_mode("idle")
+            # conversation_pill.show_status("Processing your voice...")
 
     def on_transcription(text: str):
+        # print(f"[Magic Arrow] UI received transcription: {text}", flush=True)
         conversation_pill.show_message("You", text)
+        conversation_pill.raise_()
 
     def on_plan_started():
         orb.set_mode("thinking")
-        conversation_pill.show_status("Thinking...")
+        # conversation_pill.show_status("Thinking...")
 
     def on_plan_ready(plan: dict):
         response = str(plan.get("response", "")).strip()
