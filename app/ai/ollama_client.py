@@ -153,21 +153,33 @@ class OllamaPlanner(QObject):
 
     @staticmethod
     def _simple_open_target(text: str) -> tuple[str, str] | None:
-        """Resolve exact, well-known website names without asking the LLM."""
-        cleaned = text.strip().casefold()
-        cleaned = re.sub(r"^(please\\s+)?(open|launch|visit|go to)\\s+", "", cleaned)
-        cleaned = re.sub(r"\\s+(website|web site|site)$", "", cleaned)
-        cleaned = cleaned.strip(" .!?")
+        """Resolve exact website names and explicit open-site commands."""
+        cleaned = text.strip().casefold().strip(" .!?")
         if not cleaned:
             return None
 
-        url = WEBSITE_HOMEpages.get(cleaned)
-        if url:
-            return cleaned, url
+        # A bare, exact known website name is also a valid open request.
+        if cleaned in WEBSITE_HOMEpages:
+            return cleaned, WEBSITE_HOMEpages[cleaned]
 
-        # A plain "open X" request for an unknown name must not become
-        # an invented Google Images search or a hallucinated destination.
-        return ("__unknown__", cleaned)
+        match = re.match(
+            r"^(?:please\\s+)?(?:open|launch|visit|go to)\\s+(.+)$",
+            cleaned,
+        )
+        if not match:
+            return None
+
+        name = re.sub(r"\\s+(?:website|web site|site)$", "", match.group(1))
+        name = name.strip(" .!?")
+        if not name:
+            return None
+
+        url = WEBSITE_HOMEpages.get(name)
+        if url:
+            return name, url
+
+        # Never guess a destination or turn an unknown "open X" into a search.
+        return ("__unknown__", name)
 
     def _request_plan(self, text: str) -> dict:
         simple_open = self._simple_open_target(text)
