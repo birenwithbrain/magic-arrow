@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 
@@ -44,15 +43,19 @@ def main():
     def enter_sleep():
         nonlocal sleeping
         if orb._mode == "idle":
+            print("[Debug] Entering sleep mode", flush=True)
             sleeping = True
             microphone.set_command_listening(False)
             orb.set_sleeping(True)
             wake_word.set_enabled(True)
+            print("[Debug] Wake detector ENABLED", flush=True)
 
     def wake_from_sleep():
         nonlocal sleeping
+        print("[Debug] Wake requested", flush=True)
         sleep_timer.stop()
         wake_word.set_enabled(False)
+        print("[Debug] Wake detector DISABLED", flush=True)
         microphone.set_command_listening(True)
         if sleeping:
             sleeping = False
@@ -60,6 +63,7 @@ def main():
         begin_idle_countdown()
 
     def on_wake_word(keyword: str):
+        print(f"[Debug] Wake signal received: {keyword}", flush=True)
         wake_from_sleep()
         microphone.suppress_until_silence()
         print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
