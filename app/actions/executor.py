@@ -6,19 +6,16 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
+from app.app_registry import APP_REGISTRY, get_app_config, resolve_app_name
+
 
 class ActionExecutor:
     """Execute a small allowlist of safe Windows desktop actions."""
 
     _APP_ALIASES = {
-        "edge": "edge",
-        "microsoft edge": "edge",
-        "browser": "edge",
-        "notepad": "notepad",
-        "calculator": "calculator",
-        "calc": "calculator",
-        "whatsapp": "whatsapp",
-        "whats app": "whatsapp",
+        alias: app_name
+        for app_name, config in APP_REGISTRY.items()
+        for alias in config["aliases"]
     }
 
     def execute_plan(self, plan: dict) -> list[str]:
@@ -79,28 +76,37 @@ class ActionExecutor:
                 raise RuntimeError("Microsoft Edge could not be located.")
             return "Opened Microsoft Edge."
 
-        if app == "whatsapp":
+        config = get_app_config(app)
+        if config is None:
+            raise ValueError(f"'{target}' has no application registry entry.")
+
+        launcher = config["launcher"]
+        label = app.title()
+
+        if launcher == "uri":
             if os.name != "nt":
-                raise RuntimeError("WhatsApp desktop launching is supported on Windows.")
+                raise RuntimeError(f"{label} desktop launching is supported on Windows.")
             try:
-                os.startfile("whatsapp:")
+                os.startfile(config["uri"])
             except OSError as exc:
                 raise RuntimeError(
-                    "WhatsApp could not be launched. Install the WhatsApp "
-                    "desktop app from Microsoft Store, or use WhatsApp Web."
+                    f"{label} could not be launched. Install its desktop app "
+                    "or use its web version."
                 ) from exc
-            return "Opened WhatsApp."
+            return f"Opened {label}."
 
-        executable = "notepad.exe" if app == "notepad" else "calc.exe"
-        if os.name == "nt":
-            subprocess.Popen([executable])
-        else:
-            located = shutil.which(executable)
-            if located is None:
-                raise RuntimeError(f"{executable} is only available on Windows.")
-            subprocess.Popen([located])
-        label = "Notepad" if app == "notepad" else "Calculator"
-        return f"Opened {label}."
+        if launcher == "executable":
+            executable = config["executable"]
+            if os.name == "nt":
+                subprocess.Popen([executable])
+            else:
+                located = shutil.which(executable)
+                if located is None:
+                    raise RuntimeError(f"{executable} is only available on Windows.")
+                subprocess.Popen([located])
+            return f"Opened {label}."
+
+        raise RuntimeError(f"Unsupported launcher '{launcher}' for {label}.")
 
     def _open_url(self, target: str) -> str:
         url = str(target).strip()
