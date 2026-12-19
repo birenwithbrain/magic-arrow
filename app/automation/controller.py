@@ -38,11 +38,11 @@ class DesktopController:
 
         if action_type == "inspect_windows":
             windows = self.screen.list_windows()
-            return "Visible windows:\\n" + json.dumps(windows, ensure_ascii=False)
+            return "Visible windows:\n" + json.dumps(windows, ensure_ascii=False)
         if action_type == "inspect_window":
             title = action.get("window", "")
             controls = self.screen.inspect_window(title)
-            return f"Controls in {title}:\\n" + json.dumps(controls, ensure_ascii=False)
+            return f"Controls in {title}:\n" + json.dumps(controls, ensure_ascii=False)
         if action_type == "click_element":
             element = self.screen.find_element(action.get("name", ""), action.get("window"))
             x, y = element.center
