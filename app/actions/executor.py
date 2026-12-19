@@ -16,7 +16,10 @@ class ActionExecutor:
     def __init__(self) -> None:
         self.desktop = DesktopController()
 
-    _DESKTOP_ACTIONS = {"mouse_move", "mouse_click", "scroll", "type_text", "press_key", "hotkey"}
+    _DESKTOP_ACTIONS = {
+        "mouse_move", "mouse_click", "scroll", "type_text", "press_key", "hotkey",
+        "inspect_windows", "inspect_window", "click_element", "type_into_element",
+    }
 
     _APP_ALIASES = {
         alias: app_name
