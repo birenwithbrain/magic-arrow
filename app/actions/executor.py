@@ -7,10 +7,19 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from app.app_registry import APP_REGISTRY, get_app_config, resolve_app_name
+from app.automation.controller import DesktopController
 
 
 class ActionExecutor:
     """Execute a small allowlist of safe Windows desktop actions."""
+
+    def __init__(self) -> None:
+        self.desktop = DesktopController()
+
+    _DESKTOP_ACTIONS = {
+        "mouse_move", "mouse_click", "scroll", "type_text", "press_key", "hotkey",
+        "inspect_windows", "inspect_window", "click_element", "type_into_element",
+    }
 
     _APP_ALIASES = {
         alias: app_name
@@ -42,6 +51,18 @@ class ActionExecutor:
                     outcomes.append(self._open_app(target))
                 except (OSError, ValueError, RuntimeError) as exc:
                     outcomes.append(f"Could not execute open_app: {exc}")
+                continue
+
+            if action_type in self._DESKTOP_ACTIONS:
+                if action.get("requires_confirmation", False):
+                    outcomes.append(f"Skipped {action_type}: confirmation is required.")
+                    continue
+                try:
+                    outcomes.append(self.desktop.execute(action))
+                except Exception as exc:
+                    # UIA and PyAutoGUI expose backend-specific exception types.
+                    # Convert failures into action results instead of crashing the Qt event loop.
+                    outcomes.append(f"Could not execute {action_type}: {exc}")
                 continue
 
             if action.get("requires_confirmation", False):

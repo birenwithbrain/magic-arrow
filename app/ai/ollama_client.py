@@ -69,11 +69,31 @@ PLAN_SCHEMA = {
                             "play_media",
                             "search_web",
                             "none",
+                            "mouse_move",
+                            "mouse_click",
+                            "scroll",
+                            "type_text",
+                            "press_key",
+                            "hotkey",
+                            "inspect_windows",
+                            "inspect_window",
+                            "click_element",
+                            "type_into_element",
                         ],
                     },
                     "target": {"type": "string"},
                     "query": {"type": "string"},
                     "requires_confirmation": {"type": "boolean"},
+                    "x": {"type": "integer"},
+                    "y": {"type": "integer"},
+                    "button": {"type": "string", "enum": ["left", "right", "middle"]},
+                    "clicks": {"type": "integer"},
+                    "amount": {"type": "integer"},
+                    "text": {"type": "string"},
+                    "key": {"type": "string"},
+                    "keys": {"type": "array", "items": {"type": "string"}},
+                    "name": {"type": "string"},
+                    "window": {"type": "string"},
                 },
                 "required": [
                     "type",
@@ -199,7 +219,82 @@ class OllamaPlanner(QObject):
 
         return resolve_app_name(spoken_name)
 
+    @staticmethod
+    def _simple_desktop_command(text: str) -> dict | None:
+        """Resolve unambiguous short desktop commands before website inference."""
+        cleaned = text.strip().casefold().strip(" .!?")
+        # Whisper may prepend a short false-positive fragment. Only accept a
+        # clear final imperative clause, never infer a target from that fragment.
+        clauses = re.split(r"[.!?]+", cleaned)
+        command = clauses[-1].strip() if clauses else cleaned
+
+        down = re.fullmatch(
+            r"(?:scroll|roll)\s+down(?:\s+(\d+)\s+notches?)?(?:\s*,\s*(?:scroll|roll)\s+down)*",
+            command,
+        )
+        if down:
+            repeats = command.count("scroll down") + command.count("roll down")
+            notches = int(down.group(1) or 6)
+            amount = -min(10, max(1, notches * max(1, repeats)))
+            return {
+                "intent": "desktop_action",
+                "response": "Scrolling down.",
+                "actions": [{
+                    "type": "scroll", "target": "", "query": "",
+                    "requires_confirmation": False, "amount": amount,
+                }],
+            }
+        up = re.fullmatch(
+            r"(?:scroll|roll)\s+up(?:\s+(\d+)\s+notches?)?(?:\s*,\s*(?:scroll|roll)\s+up)*",
+            command,
+        )
+        if up:
+            repeats = command.count("scroll up") + command.count("roll up")
+            notches = int(up.group(1) or 6)
+            amount = min(10, max(1, notches * max(1, repeats)))
+            return {
+                "intent": "desktop_action",
+                "response": "Scrolling up.",
+                "actions": [{
+                    "type": "scroll", "target": "", "query": "",
+                    "requires_confirmation": False, "amount": amount,
+                }],
+            }
+        click_element = re.fullmatch(
+            r"(?:please\s+)?click\s+(?:in\s+)?(?:the\s+)?(.+?)\s+(?:box|field)",
+            command,
+        )
+        if click_element:
+            element_name = f"{click_element.group(1).strip()} box"
+            return {
+                "intent": "desktop_action",
+                "response": f"Looking for the {element_name}.",
+                "actions": [{
+                    "type": "click_element", "target": "", "query": "",
+                    "requires_confirmation": False, "name": element_name,
+                    "window": "",
+                }],
+            }
+        if re.fullmatch(r"(?:please\s+)?click", command):
+            return {
+                "intent": "conversation",
+                "response": "What would you like me to click? You can name a button or UI element.",
+                "actions": [],
+            }
+        if re.fullmatch(r"(?:please\s+)?type(?:\s+text)?", command):
+            return {
+                "intent": "conversation",
+                "response": "What text should I type, and where should I enter it?",
+                "actions": [],
+            }
+        return None
+
     def _request_plan(self, text: str) -> dict:
+        desktop_command = self._simple_desktop_command(text)
+        if desktop_command is not None:
+            self._remember_plan(text, desktop_command)
+            return desktop_command
+
         app_target = self._simple_open_app_target(text)
         if app_target is not None:
             plan = {
@@ -285,7 +380,7 @@ class OllamaPlanner(QObject):
             "Use search_web when the user wants information searched "
             "rather than a particular website opened. "
             "Never put a website name in the query field of open_app. "
-            "Use none when there is no desktop action. "
+            "Use mouse_move or mouse_click with integer x and y coordinates ONLY when the user explicitly supplies coordinates. Never invent coordinates, including (0, 0). For a named UI control, use click_element or type_into_element with its exact accessible name; if the name is uncertain, inspect the window or ask the user. Use scroll with a signed integer amount, type_text with text only when the user clearly requests typing, press_key with key, or hotkey with keys. Use inspect_windows to list visible app windows, inspect_window with a window title to list accessible controls. Never turn action words such as click, type, scroll, or move into website names. Website navigation requires a clear website-opening intent. Never guess screen coordinates or UI labels. Use none when there is no desktop action. "
 
             "Opening an allowlisted local app and navigating to a website "
             "explicitly requested by the user do not require confirmation. "
@@ -435,18 +530,25 @@ class OllamaPlanner(QObject):
             "play_media",
             "search_web",
             "none",
+            "mouse_move",
+            "mouse_click",
+            "scroll",
+            "type_text",
+            "press_key",
+            "hotkey",
+            "inspect_windows",
+            "inspect_window",
+            "click_element",
+            "type_into_element",
         }
 
         for action in actions:
             if not isinstance(action, dict):
                 raise RuntimeError("The AI plan contains an invalid action.")
 
-            if set(action) != {
-                "type",
-                "target",
-                "query",
-                "requires_confirmation",
-            }:
+            required_fields = {"type", "target", "query", "requires_confirmation"}
+            allowed_fields = required_fields | {"x", "y", "button", "clicks", "amount", "text", "key", "keys", "name", "window"}
+            if not required_fields.issubset(action) or not set(action).issubset(allowed_fields):
                 raise RuntimeError("An action contains unexpected or missing fields.")
 
             if action.get("type") not in allowed:
@@ -464,6 +566,31 @@ class OllamaPlanner(QObject):
                 raise RuntimeError(
                     "An action is missing its confirmation flag."
                 )
+
+            if action["type"] in {"mouse_move", "mouse_click"} and not all(
+                isinstance(action.get(key), int) and not isinstance(action.get(key), bool)
+                for key in ("x", "y")
+            ):
+                raise RuntimeError(f"{action['type']} requires integer x and y coordinates.")
+
+            if action["type"] == "scroll" and (
+                not isinstance(action.get("amount"), int) or isinstance(action.get("amount"), bool)
+                or not -10 <= action["amount"] <= 10 or action["amount"] == 0
+            ):
+                raise RuntimeError("scroll requires an integer amount from -10 to 10.")
+
+            if action["type"] in {"type_text", "type_into_element"} and not isinstance(action.get("text"), str):
+                raise RuntimeError(f"{action['type']} requires a text string.")
+            if action["type"] in {"click_element", "type_into_element"} and not isinstance(action.get("name"), str):
+                raise RuntimeError(f"{action['type']} requires an element name.")
+            if action["type"] == "inspect_window" and not isinstance(action.get("window"), str):
+                raise RuntimeError("inspect_window requires a window title.")
+            if action["type"] == "inspect_windows" and action.get("window"):
+                raise RuntimeError("inspect_windows does not accept a window title.")
+            if action["type"] == "press_key" and not isinstance(action.get("key"), str):
+                raise RuntimeError("press_key requires a key string.")
+            if action["type"] == "hotkey" and not isinstance(action.get("keys"), list):
+                raise RuntimeError("hotkey requires a list of keys.")
 
             if action["type"] == "open_url":
                 target = action["target"]
