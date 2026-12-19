@@ -130,6 +130,7 @@ class WakeWordDetector(QObject):
                     self._spotter.decode_stream(self._stream)
                 result = self._spotter.get_result(self._stream)
                 if result:
+                    print(f"[Wake Word Debug] Detected: {result!r}", flush=True)
                     self._spotter.reset_stream(self._stream)
                     if "arrow" in result.casefold():
                         self._enabled.clear()
