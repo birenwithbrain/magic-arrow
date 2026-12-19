@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import json
+
 from app.automation.keyboard import KeyboardController
 from app.automation.mouse import MouseController
+from app.automation.screen import ScreenInspector
 
 
 class DesktopController:
-    """Facade for validated mouse and keyboard operations."""
+    """Facade for validated input operations and semantic UI Automation."""
 
     def __init__(self) -> None:
         self.mouse = MouseController()
         self.keyboard = KeyboardController()
+        self.screen = ScreenInspector()
 
     def execute(self, action: dict) -> str:
         if not isinstance(action, dict):
@@ -31,5 +35,22 @@ class DesktopController:
             return self.keyboard.press(action.get("key"))
         if action_type == "hotkey":
             return self.keyboard.hotkey(action.get("keys"))
+
+        if action_type == "inspect_windows":
+            windows = self.screen.list_windows()
+            return "Visible windows:\\n" + json.dumps(windows, ensure_ascii=False)
+        if action_type == "inspect_window":
+            title = action.get("window", "")
+            controls = self.screen.inspect_window(title)
+            return f"Controls in {title}:\\n" + json.dumps(controls, ensure_ascii=False)
+        if action_type == "click_element":
+            element = self.screen.find_element(action.get("name", ""), action.get("window"))
+            x, y = element.center
+            return self.mouse.click(x, y)
+        if action_type == "type_into_element":
+            element = self.screen.find_element(action.get("name", ""), action.get("window"))
+            x, y = element.center
+            self.mouse.click(x, y)
+            return self.keyboard.type_text(action.get("text", ""))
 
         raise ValueError(f"Unsupported desktop action: {action_type!r}.")
