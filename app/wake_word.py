@@ -143,10 +143,18 @@ class WakeWordDetector(QObject):
                 if result:
                     print(f"[Wake Word Debug] Detected: {result!r}", flush=True)
                     self._spotter.reset_stream(self._stream)
-                    if "arrow" in result.casefold():
+                    matched_word = next(
+                        (
+                            word
+                            for word in ("ARROW", "ALEXA", "HELLO", "WAKE UP")
+                            if word.casefold() in result.casefold()
+                        ),
+                        None,
+                    )
+                    if matched_word:
                         self._enabled.clear()
                         self._clear_queue()
-                        self.wake_detected.emit("ARROW")
+                        self.wake_detected.emit(matched_word)
             except Exception as exc:
                 self.error_occurred.emit(f"Wake-word detection error: {exc}")
                 self._enabled.clear()
