@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,7 +16,8 @@ from ui.orb import MagicArrowOrb
 from ui.conversation_pill import ConversationPill
 
 
-IDLE_SLEEP_MS = 60_000
+# Wake-word support is preserved but disabled while core assistant features are built.
+ENABLE_WAKE_WORD = False
 
 
 def main():
@@ -33,67 +34,21 @@ def main():
     conversation_pill = ConversationPill(orb)
 
     sleeping = False
-    sleep_timer = QTimer(orb)
-    sleep_timer.setSingleShot(True)
-
-    def begin_idle_countdown():
-        if not sleeping and orb._mode == "idle":
-            sleep_timer.start(IDLE_SLEEP_MS)
-
-    def enter_sleep():
-        nonlocal sleeping
-        if orb._mode == "idle":
-            print("[Debug] Entering sleep mode", flush=True)
-            sleeping = True
-            microphone.set_command_listening(False)
-            orb.set_sleeping(True)
-            wake_word.set_enabled(True)
-            print("[Debug] Wake detector ENABLED", flush=True)
-
-    def wake_from_sleep():
-        nonlocal sleeping
-        print("[Debug] Wake requested", flush=True)
-        sleep_timer.stop()
-        wake_word.set_enabled(False)
-        print("[Debug] Wake detector DISABLED", flush=True)
-        microphone.set_command_listening(True)
-        if sleeping:
-            sleeping = False
-            orb.set_sleeping(False)
-        begin_idle_countdown()
-
-    def on_wake_word(keyword: str):
-        print(f"[Debug] Wake signal received: {keyword}", flush=True)
-        wake_from_sleep()
-        microphone.suppress_until_silence()
-        print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
-
-    sleep_timer.timeout.connect(enter_sleep)
-    wake_word.wake_detected.connect(on_wake_word)
-    wake_word.ready.connect(lambda: print("[Magic Arrow] Arrow wake-word detector ready (CPU, 1 thread).", flush=True))
-    wake_word.error_occurred.connect(lambda message: print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True))
-    microphone.audio_frame.connect(wake_word.submit_audio, Qt.ConnectionType.DirectConnection)
-    orb.wake_requested.connect(wake_from_sleep)
-    microphone.level_changed.connect(orb.set_voice_level)
 
     def on_voice_activity(active: bool):
         if sleeping:
             return
         if active:
-            sleep_timer.stop()
             orb.set_mode("listening")
             conversation_pill.show_status("Listening...")
         else:
             orb.set_mode("idle")
-            begin_idle_countdown()
 
     def on_transcription(text: str):
-        # print(f"[Magic Arrow] UI received transcription: {text}", flush=True)
         conversation_pill.show_message("You", text)
         conversation_pill.raise_()
 
     def on_plan_started():
-        sleep_timer.stop()
         orb.set_mode("thinking")
 
     def on_plan_ready(plan: dict):
@@ -102,24 +57,25 @@ def main():
             print(f"[Magic Arrow] Response: {response}", flush=True)
             conversation_pill.show_message("Magic Arrow", response)
         orb.set_mode("completed")
-        begin_idle_countdown()
 
     def on_planner_error(message: str):
         print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True)
         conversation_pill.show_message("Magic Arrow", message)
         orb.set_mode("completed")
-        begin_idle_countdown()
 
     def on_microphone_error(message: str):
         print(message, file=sys.stderr)
         QMessageBox.warning(orb, "Magic Arrow microphone", message)
 
-    microphone.voice_activity_changed.connect(on_voice_activity)
     def on_speech_ready(audio):
         if not sleeping:
             recognizer.submit_audio(audio)
 
+    microphone.voice_activity_changed.connect(on_voice_activity)
     microphone.speech_ready.connect(on_speech_ready)
+    microphone.level_changed.connect(orb.set_voice_level)
+    microphone.error_occurred.connect(on_microphone_error)
+
     recognizer.transcription_ready.connect(on_transcription)
     recognizer.transcription_ready.connect(planner.submit_text)
 
@@ -127,7 +83,56 @@ def main():
     planner.plan_ready.connect(on_plan_ready)
     planner.error_occurred.connect(on_planner_error)
 
-    microphone.error_occurred.connect(on_microphone_error)
+    if ENABLE_WAKE_WORD:
+        from PySide6.QtCore import QTimer
+
+        sleep_timer = QTimer(orb)
+        sleep_timer.setSingleShot(True)
+
+        def begin_idle_countdown():
+            if not sleeping and orb._mode == "idle":
+                sleep_timer.start(60_000)
+
+        def enter_sleep():
+            nonlocal sleeping
+            if orb._mode == "idle":
+                sleeping = True
+                microphone.set_command_listening(False)
+                orb.set_sleeping(True)
+                wake_word.set_enabled(True)
+
+        def wake_from_sleep():
+            nonlocal sleeping
+            sleep_timer.stop()
+            wake_word.set_enabled(False)
+            microphone.set_command_listening(True)
+            if sleeping:
+                sleeping = False
+                orb.set_sleeping(False)
+            begin_idle_countdown()
+
+        def on_wake_word(keyword: str):
+            wake_from_sleep()
+            microphone.suppress_until_silence()
+            print(f"[Magic Arrow] Wake word detected: {keyword}", flush=True)
+
+        sleep_timer.timeout.connect(enter_sleep)
+        wake_word.wake_detected.connect(on_wake_word)
+        wake_word.ready.connect(
+            lambda: print("[Magic Arrow] Wake-word detector ready.", flush=True)
+        )
+        wake_word.error_occurred.connect(
+            lambda message: print(f"[Magic Arrow] {message}", file=sys.stderr, flush=True)
+        )
+        microphone.audio_frame.connect(
+            wake_word.submit_audio, Qt.ConnectionType.DirectConnection
+        )
+        orb.wake_requested.connect(wake_from_sleep)
+        microphone.voice_activity_changed.connect(
+            lambda active: sleep_timer.stop() if active else begin_idle_countdown()
+        )
+        planner.plan_ready.connect(lambda _plan: begin_idle_countdown())
+        planner.error_occurred.connect(lambda _message: begin_idle_countdown())
 
     app.magic_arrow_orb = orb
     app.magic_arrow_microphone = microphone
@@ -137,12 +142,18 @@ def main():
     app.magic_arrow_conversation_pill = conversation_pill
 
     orb.show()
-    begin_idle_countdown()
     recognizer.start()
     planner.start()
     microphone.start()
-    wake_word.start()
-    wake_word.set_enabled(True)
+
+    if ENABLE_WAKE_WORD:
+        begin_idle_countdown()
+        wake_word.start()
+        wake_word.set_enabled(True)
+    else:
+        # Without a wake phrase, listen for commands continuously.
+        microphone.set_command_listening(True)
+        print("[Magic Arrow] Wake words are disabled. Continuous command listening is active.", flush=True)
 
     app.aboutToQuit.connect(microphone.stop)
     app.aboutToQuit.connect(wake_word.stop)
