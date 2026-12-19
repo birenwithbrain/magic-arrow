@@ -27,14 +27,30 @@ class ActionExecutor:
 
             if action_type in {"none", None}:
                 continue
+
+            # Local app launching is restricted to the explicit allowlist.
+            # Unknown model-generated names (including package/bundle IDs)
+            # are rejected and never sent to the operating system.
+            if action_type == "open_app":
+                target = str(action.get("target", ""))
+                key = " ".join(target.strip().casefold().split())
+                if key not in self._APP_ALIASES:
+                    outcomes.append(
+                        f"Skipped open_app: '{target}' is not a supported app."
+                    )
+                    continue
+                try:
+                    outcomes.append(self._open_app(target))
+                except (OSError, ValueError, RuntimeError) as exc:
+                    outcomes.append(f"Could not execute open_app: {exc}")
+                continue
+
             if action.get("requires_confirmation", False):
                 outcomes.append(f"Skipped {action_type}: confirmation is required.")
                 continue
 
             try:
-                if action_type == "open_app":
-                    outcomes.append(self._open_app(action.get("target", "")))
-                elif action_type == "open_url":
+                if action_type == "open_url":
                     outcomes.append(self._open_url(action.get("target", "")))
                 else:
                     outcomes.append(
