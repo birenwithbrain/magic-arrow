@@ -10,7 +10,7 @@ A standalone Windows floating-orb assistant built with Python and PySide6.
 - Voice activity detection segments speech into complete utterances.
 - Faster-Whisper transcribes speech locally on the CPU.
 - The recognized sentence is printed in the terminal.
-- Offline wake-word detection for “Magic” uses Sherpa-ONNX (CPU, INT8).
+- Offline wake-word detection for “Arrow” uses Sherpa-ONNX (CPU, INT8).
 - Local AI planning uses Ollama with Qwen 3 1.7B.
 
 ## State behaviour
@@ -57,7 +57,7 @@ Download the small offline wake-word model once:
 python scripts/download_wake_word_model.py
 ```
 
-This downloads and extracts the English INT8 Sherpa-ONNX model (about 19 MB) and creates the custom `MAGIC` keyword file. Whisper also downloads its model on first use. After both are cached, wake-word detection, transcription, and AI planning run locally.
+This downloads and extracts the English INT8 Sherpa-ONNX model (about 19 MB) and creates the custom `ARROW` keyword file. Whisper also downloads its model on first use. After both are cached, wake-word detection, transcription, and AI planning run locally.
 
 ## Project structure
 
