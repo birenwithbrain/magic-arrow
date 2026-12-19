@@ -166,6 +166,11 @@ class ConversationPill(QWidget):
         if timeout:
             self._dismiss.start(timeout)
 
+    def dismiss(self) -> None:
+        """Close the pill when the current interaction ends without a result."""
+        self._dismiss.stop()
+        self._animate_out()
+
     def _animate_out(self):
         if not self.isVisible():
             return
