@@ -7,12 +7,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from app.app_registry import APP_REGISTRY, get_app_config, resolve_app_name
+from app.automation.controller import DesktopController
 
 
 class ActionExecutor:
     """Execute a small allowlist of safe Windows desktop actions."""
 
-    _APP_ALIASES = {
+    def __init__(self) -> None:\n        self.desktop = DesktopController()\n\n    _DESKTOP_ACTIONS = {"mouse_move", "mouse_click", "scroll", "type_text", "press_key", "hotkey"}\n\n    _APP_ALIASES = {
         alias: app_name
         for app_name, config in APP_REGISTRY.items()
         for alias in config["aliases"]
@@ -44,7 +45,7 @@ class ActionExecutor:
                     outcomes.append(f"Could not execute open_app: {exc}")
                 continue
 
-            if action.get("requires_confirmation", False):
+            if action_type in self._DESKTOP_ACTIONS:\n                if action.get("requires_confirmation", False):\n                    outcomes.append(f"Skipped {action_type}: confirmation is required.")\n                    continue\n                try:\n                    outcomes.append(self.desktop.execute(action))\n                except (OSError, ValueError, RuntimeError, TypeError) as exc:\n                    outcomes.append(f"Could not execute {action_type}: {exc}")\n                continue\n\n            if action.get("requires_confirmation", False):
                 outcomes.append(f"Skipped {action_type}: confirmation is required.")
                 continue
 
