@@ -4,7 +4,7 @@ import math
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QPoint, QRectF
+from PySide6.QtCore import Qt, QTimer, QPoint, QRectF, Signal, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import (
     QColor,
     QConicalGradient,
@@ -42,6 +42,8 @@ _RELEASE = 2.8
 class MagicArrowOrb(QWidget):
     """Floating glass orb with Xevrion-style fluid mist and a separate idle cursor."""
 
+    wake_requested = Signal()
+
     def __init__(self, cursor_svg: Path):
         super().__init__()
         self.setWindowTitle("Magic Arrow")
@@ -56,6 +58,8 @@ class MagicArrowOrb(QWidget):
 
         self._renderer = QSvgRenderer(str(cursor_svg))
         self._expanded = False
+        self._sleeping = False
+        self._size_animation: QPropertyAnimation | None = None
         self._drag_offset: QPoint | None = None
         self._press_global: QPoint | None = None
 
@@ -83,6 +87,35 @@ class MagicArrowOrb(QWidget):
         if screen is not None:
             area = screen.availableGeometry()
             self.move(area.right() - self.width() - 42, area.bottom() - self.height() - 92)
+
+    def set_sleeping(self, sleeping: bool, animate: bool = True):
+        """Shrink to the existing cursor artwork while asleep; restore the orb on wake."""
+        sleeping = bool(sleeping)
+        if sleeping == self._sleeping:
+            return
+        self._sleeping = sleeping
+        target_size = 52 if sleeping else 144
+        current = self.geometry()
+        center = current.center()
+        target = QRectF(
+            center.x() - target_size / 2,
+            center.y() - target_size / 2,
+            target_size,
+            target_size,
+        ).toRect()
+        if self._size_animation is not None:
+            self._size_animation.stop()
+        if animate:
+            animation = QPropertyAnimation(self, b"geometry", self)
+            animation.setDuration(280)
+            animation.setStartValue(current)
+            animation.setEndValue(target)
+            animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+            self._size_animation = animation
+            animation.start()
+        else:
+            self.setGeometry(target)
+        self.update()
 
     def set_mode(self, mode: str):
         """Set idle, listening, thinking, working, or completed."""
@@ -201,6 +234,21 @@ class MagicArrowOrb(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+
+        if self._sleeping:
+            if self._renderer.isValid() and not self._mouse_control_active:
+                arrow_size = 39
+                self._renderer.render(
+                    p,
+                    QRectF(
+                        (self.width() - arrow_size) / 2,
+                        (self.height() - arrow_size) / 2,
+                        arrow_size,
+                        arrow_size,
+                    ),
+                )
+            p.end()
+            return
 
         cx = self.width() / 2
         cy = 82 if self._expanded else self.height() / 2
@@ -340,6 +388,6 @@ class MagicArrowOrb(QWidget):
             moved = (release - self._press_global).manhattanLength() if self._press_global else 0
             self._drag_offset = None
             self._press_global = None
-            # A click no longer opens a tray. Conversation UI appears
-            # automatically through ConversationPill when activity begins.
+            if moved < 8 and self._sleeping:
+                self.wake_requested.emit()
             event.accept()
