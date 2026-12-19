@@ -59,7 +59,9 @@ class ActionExecutor:
                     continue
                 try:
                     outcomes.append(self.desktop.execute(action))
-                except (OSError, ValueError, RuntimeError, TypeError) as exc:
+                except Exception as exc:
+                    # UIA and PyAutoGUI expose backend-specific exception types.
+                    # Convert failures into action results instead of crashing the Qt event loop.
                     outcomes.append(f"Could not execute {action_type}: {exc}")
                 continue
 
