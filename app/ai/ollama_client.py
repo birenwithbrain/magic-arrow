@@ -164,7 +164,10 @@ class OllamaPlanner(QObject):
             "Never include Markdown, headings, </think>, explanations, or any text "
             "outside that JSON object. "
             "For open_url, target must contain only the destination URL, with no "
-            "surrounding text, punctuation, or formatting."
+            "surrounding text, punctuation, or formatting. "
+            "If the user simply asks to open a known website by name, use its "
+            "homepage URL only. Do not invent video IDs, playlists, query strings, "
+            "or fragments unless explicitly requested."
         )
 
         messages = [
@@ -221,6 +224,12 @@ class OllamaPlanner(QObject):
 
         message = result.get("message", {})
         content = message.get("content", "")
+
+        if result.get("done_reason") == "length":
+            raise RuntimeError(
+                "Qwen reached its output limit before completing the plan. "
+                "No action was executed; please try again."
+            )
 
         if not content:
             raise RuntimeError("Ollama returned an empty response.")
@@ -280,9 +289,6 @@ class OllamaPlanner(QObject):
         if set(plan) != {"intent", "response", "actions"}:
             raise RuntimeError("The AI plan contains unexpected or missing fields.")
 
-        if action["type"] == "open_url":
-            action["requires_confirmation"] = False
-
         if plan.get("intent") not in {
             "desktop_action",
             "question",
@@ -335,17 +341,15 @@ class OllamaPlanner(QObject):
                 )
 
             if action["type"] == "open_url":
-                target = action["target"].strip()
-
-                # Reject malformed output. Never try to repair or execute
-                # a URL that contains model artifacts or extra text.
+                target = action["target"]
                 parsed = urlparse(target)
 
                 if (
                     not target
-                    or target != action["target"]
+                    or target != target.strip()
+                    or len(target) > 512
                     or any(char.isspace() for char in target)
-                    or any(char in target for char in '<>\\\"{}|^`')
+                    or any(char in target for char in '<>\\\"{}|^\x60')
                     or not target.startswith(("https://", "http://"))
                     or not parsed.hostname
                     or parsed.username is not None
@@ -361,6 +365,10 @@ class OllamaPlanner(QObject):
                     raise RuntimeError(
                         f"Qwen generated a URL with an invalid port: {target[:150]!r}"
                     ) from exc
+
+                # Opening a website is ordinary navigation and should not
+                # be blocked by a model-generated confirmation flag.
+                action["requires_confirmation"] = False
 
     def _worker(self) -> None:
         while True:
