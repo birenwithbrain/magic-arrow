@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from app.actions.executor import ActionExecutor
 from app.ai.ollama_client import OllamaPlanner
 from app.microphone import MicrophoneInput
 from app.speech_recognition import SpeechRecognizer
@@ -31,6 +32,7 @@ def main():
     wake_word = WakeWordDetector(ROOT / "models" / "wake-word" / "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01", parent=orb)
     recognizer = SpeechRecognizer(model_size="small", parent=orb)
     planner = OllamaPlanner(model="qwen3:1.7b", parent=orb)
+    executor = ActionExecutor()
     conversation_pill = ConversationPill(orb)
 
     sleeping = False
@@ -53,6 +55,9 @@ def main():
 
     def on_plan_ready(plan: dict):
         response = str(plan.get("response", "")).strip()
+        outcomes = executor.execute_plan(plan)
+        if outcomes:
+            response = "\n".join(part for part in [response, *outcomes] if part)
         if response:
             print(f"[Magic Arrow] Response: {response}", flush=True)
             conversation_pill.show_message("Magic Arrow", response)
@@ -139,6 +144,7 @@ def main():
     app.magic_arrow_wake_word = wake_word
     app.magic_arrow_recognizer = recognizer
     app.magic_arrow_planner = planner
+    app.magic_arrow_executor = executor
     app.magic_arrow_conversation_pill = conversation_pill
 
     orb.show()
